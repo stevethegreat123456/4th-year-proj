@@ -23,7 +23,9 @@ export interface CandleStreakSummary {
   symbol: string;
   timeframe: CandleTimeframe;
   granularity: number;
+  earliest_synced_epoch?: number | null;
   last_synced_epoch: number | null;
+  backfill_complete?: boolean;
   max_alternating_streak: number;
   current_alternating_streak: number;
   last_candle_polarity: CandlePolarity | null;
@@ -89,7 +91,7 @@ export const DEFAULT_ALT_CANDLE_CONFIG: AlternatingCandleConfig = {
   enabledTimeframes: [...ALL_CANDLE_TIMEFRAMES],
   minStreakThreshold: null,
   timeframeThresholds: {},
-  initialLookback: 300,
+  initialLookback: 110000,
   dojiMode: 'reset',
   previousDojiAction: 'skip',
   signalMode: 'exhaustion',
@@ -182,7 +184,9 @@ export function createEmptyStreakSummary(
     symbol,
     timeframe,
     granularity: meta.granularity,
+    earliest_synced_epoch: null,
     last_synced_epoch: null,
+    backfill_complete: false,
     max_alternating_streak: 0,
     current_alternating_streak: 0,
     last_candle_polarity: null,
@@ -241,7 +245,8 @@ export function recomputeStreakSummary(
   symbol: string,
   timeframe: CandleTimeframe,
   candles: StoredCandle[],
-  dojiMode: CandleDojiMode = 'reset'
+  dojiMode: CandleDojiMode = 'reset',
+  backfillComplete = false
 ): CandleStreakSummary {
   const meta = getTimeframeMeta(timeframe);
   const closedSorted = candles
@@ -260,12 +265,15 @@ export function recomputeStreakSummary(
     stepAlternatingState(state, candle, dojiMode);
   }
 
+  const firstCandle = closedSorted[0];
   const lastCandle = closedSorted[closedSorted.length - 1];
   return {
     symbol,
     timeframe,
     granularity: meta.granularity,
+    earliest_synced_epoch: firstCandle ? firstCandle.open_time : null,
     last_synced_epoch: lastCandle ? lastCandle.open_time : null,
+    backfill_complete: backfillComplete,
     max_alternating_streak: state.maxStreak,
     current_alternating_streak: state.currentStreak,
     last_candle_polarity: state.lastPolarity,
@@ -314,7 +322,9 @@ export function applyClosedCandlesIncrementally(
       symbol: prev.symbol,
       timeframe: prev.timeframe,
       granularity: prev.granularity,
+      earliest_synced_epoch: prev.earliest_synced_epoch ?? freshClosed[0].open_time,
       last_synced_epoch: lastCandle.open_time,
+      backfill_complete: Boolean(prev.backfill_complete),
       max_alternating_streak: state.maxStreak,
       current_alternating_streak: state.currentStreak,
       last_candle_polarity: state.lastPolarity,

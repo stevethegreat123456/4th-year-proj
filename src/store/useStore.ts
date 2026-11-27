@@ -406,7 +406,7 @@ export const useStore = create<AppState>()((set) => ({
     altCandleTimeframes: [...ALL_CANDLE_TIMEFRAMES],
     altCandleMinStreak: null,
     altCandleTimeframeThresholds: {},
-    altCandleInitialLookback: 300,
+    altCandleInitialLookback: 110000,
     altCandleDojiMode: 'reset',
     altCandlePreviousDojiAction: 'skip',
     altCandleMode: 'exhaustion',
@@ -496,8 +496,8 @@ export const useStore = create<AppState>()((set) => ({
             : state.settings.altCandleTimeframeThresholds || {},
         altCandleInitialLookback:
           newSettings.altCandleInitialLookback !== undefined
-            ? Math.max(30, Math.min(1000, Number(newSettings.altCandleInitialLookback) || 300))
-            : state.settings.altCandleInitialLookback || 300,
+            ? Math.max(30, Math.min(110000, Number(newSettings.altCandleInitialLookback) || 110000))
+            : state.settings.altCandleInitialLookback || 110000,
         altCandleDojiMode:
           newSettings.altCandleDojiMode || state.settings.altCandleDojiMode || 'reset',
         altCandlePreviousDojiAction:

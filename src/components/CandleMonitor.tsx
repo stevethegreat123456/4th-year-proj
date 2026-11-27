@@ -264,9 +264,11 @@ export function CandleMonitor() {
             <strong className="text-[#e4e4e7]">
               {candleSyncStatus.syncedPairs}/{candleSyncStatus.totalPairs}
             </strong>
-            {candleSyncStatus.lastRunAt && (
+            {candleSyncStatus.isSyncing && candleSyncStatus.pendingPairs > 0 ? (
+              <> · Queue {candleSyncStatus.pendingPairs}</>
+            ) : candleSyncStatus.lastRunAt ? (
               <> · Delta {candleSyncStatus.deltaRequestsSent} / Cached {candleSyncStatus.skippedUpToDatePairs}</>
-            )}
+            ) : null}
           </span>
         </div>
 
@@ -610,6 +612,10 @@ export function CandleMonitor() {
                       : inspectedSummary.max_alternating_streak || '—'}
                   </strong>
                   {' · '}Hist Max <strong className="text-[#ffb000]">{inspectedSummary.max_alternating_streak}</strong>
+                  {' · '}Bars <strong className="text-[#e4e4e7]">{inspectedSummary.total_candles.toLocaleString()}</strong>
+                  {inspectedSummary.earliest_synced_epoch && (
+                    <> ({formatEpochShort(inspectedSummary.earliest_synced_epoch, selectedPair.timeframe)}→)</>
+                  )}
                   {' · '}Broken {inspectedSummary.streak_broken_count}x
                   {' · '}Next Open {formatEpochShort(inspectedSignal?.targetCandleOpenEpoch ?? null, selectedPair.timeframe)}
                 </span>

@@ -144,7 +144,7 @@ export function SettingsPanel() {
         : Math.max(2, Math.min(50, Math.round(Number(rawMinStreak) || 2)));
     const parsedLookback = Math.max(
       30,
-      Math.min(1000, Number(fd.get('altCandleInitialLookback')) || settings.altCandleInitialLookback || 300)
+      Math.min(110000, Number(fd.get('altCandleInitialLookback')) || settings.altCandleInitialLookback || 110000)
     );
     const parsedOpenWindowSec = Math.max(
       3,
@@ -411,15 +411,18 @@ export function SettingsPanel() {
                         />
                       </div>
                       <div className="flex flex-col gap-1">
-                        <label className="text-[10px] uppercase text-[#a1a1aa] font-semibold tracking-wider">
-                          Lookback Bars
+                        <label
+                          className="text-[10px] uppercase text-[#a1a1aa] font-semibold tracking-wider"
+                          title="Up to 110,000 bars (Deriv max 1 year across 5m–1d)"
+                        >
+                          Lookback (Max 1yr)
                         </label>
                         <input
                           type="number"
                           name="altCandleInitialLookback"
-                          defaultValue={settings.altCandleInitialLookback || 300}
+                          defaultValue={settings.altCandleInitialLookback || 110000}
                           min={30}
-                          max={1000}
+                          max={110000}
                           className="w-full bg-[#18181b] border border-[#27272a] text-[#00ff9c] px-2.5 py-1.5 outline-none text-right font-mono text-[12px] rounded focus:border-[#00ff9c]"
                           required
                         />

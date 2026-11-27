@@ -18,7 +18,8 @@ import { getSupabase } from "./supabase.ts";
 const DATA_ROOT = path.resolve(process.cwd(), ".data", "candles");
 const SERIES_DIR = path.join(DATA_ROOT, "series");
 const SUMMARY_FILE = path.join(DATA_ROOT, "summary.json");
-const MAX_STORED_CANDLES_PER_SERIES = 5000;
+const MAX_STORED_CANDLES_PER_SERIES = 110000;
+const MAX_CACHED_SERIES_IN_MEMORY = 6;
 
 interface PersistedSummaryFile {
   version: number;
@@ -34,6 +35,18 @@ let isInitialized = false;
 let summaryWriteChain: Promise<void> = Promise.resolve();
 const seriesWriteChains = new Map<string, Promise<void>>();
 let supabaseSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setSeriesCache(key: string, candles: StoredCandle[]) {
+  if (seriesCache.has(key)) {
+    seriesCache.delete(key);
+  }
+  seriesCache.set(key, candles);
+  while (seriesCache.size > MAX_CACHED_SERIES_IN_MEMORY) {
+    const oldestKey = seriesCache.keys().next().value;
+    if (!oldestKey) break;
+    seriesCache.delete(oldestKey);
+  }
+}
 
 export function makePairKey(symbol: string, timeframe: CandleTimeframe): string {
   return `${symbol}::${timeframe}`;
@@ -116,7 +129,9 @@ async function loadSeriesFromDisk(
 ): Promise<StoredCandle[]> {
   const key = makePairKey(symbol, timeframe);
   if (seriesCache.has(key)) {
-    return seriesCache.get(key)!;
+    const hit = seriesCache.get(key)!;
+    setSeriesCache(key, hit);
+    return hit;
   }
 
   const filePath = getSeriesFilePath(symbol, timeframe);
@@ -127,14 +142,14 @@ async function loadSeriesFromDisk(
       const clean = (parsed as StoredCandle[])
         .filter((c) => c && typeof c.open_time === "number" && c.is_closed)
         .sort((a, b) => a.open_time - b.open_time);
-      seriesCache.set(key, clean);
+      setSeriesCache(key, clean);
       return clean;
     }
   } catch {
     // Missing or unreadable series file starts empty
   }
   const empty: StoredCandle[] = [];
-  seriesCache.set(key, empty);
+  setSeriesCache(key, empty);
   return empty;
 }
 
@@ -249,13 +264,94 @@ export async function appendClosedCandles(
     merged = merged.slice(-MAX_STORED_CANDLES_PER_SERIES);
   }
 
-  seriesCache.set(key, merged);
-  summaries.set(key, nextSummary);
+  setSeriesCache(key, merged);
+  summaries.set(key, {
+    ...nextSummary,
+    earliest_synced_epoch:
+      merged.length > 0 ? merged[0].open_time : nextSummary.earliest_synced_epoch ?? null,
+    total_candles: merged.length,
+  });
 
   await enqueueSeriesWrite(symbol, timeframe, merged);
   await enqueueSummaryWrite();
 
-  return { summary: nextSummary, appendedCount: appended.length };
+  return { summary: summaries.get(key)!, appendedCount: appended.length };
+}
+
+/**
+ * Prepends older historical closed candles (before earliest_synced_epoch) and recomputes
+ * historical max/streak metrics across the full extended series without losing forward sync state.
+ */
+export async function prependHistoricalCandles(
+  symbol: string,
+  timeframe: CandleTimeframe,
+  olderClosedCandles: StoredCandle[],
+  dojiMode: CandleDojiMode = currentDojiMode,
+  markComplete = false
+): Promise<{ summary: CandleStreakSummary; prependedCount: number }> {
+  await initCandleStore();
+  const key = makePairKey(symbol, timeframe);
+  const prevSummary = getPairSummary(symbol, timeframe);
+  const existingSeries = await loadSeriesFromDisk(symbol, timeframe);
+  const existingEarliest =
+    existingSeries.length > 0
+      ? existingSeries[0].open_time
+      : prevSummary.earliest_synced_epoch ?? Infinity;
+
+  const freshOlder = olderClosedCandles.filter(
+    (c) => c.is_closed && c.open_time < existingEarliest
+  );
+
+  if (freshOlder.length === 0) {
+    if (markComplete && !prevSummary.backfill_complete) {
+      const updated = { ...prevSummary, backfill_complete: true, updated_at: Date.now() };
+      summaries.set(key, updated);
+      await enqueueSummaryWrite();
+      return { summary: updated, prependedCount: 0 };
+    }
+    return { summary: prevSummary, prependedCount: 0 };
+  }
+
+  const byEpoch = new Map<number, StoredCandle>();
+  for (const c of freshOlder) {
+    byEpoch.set(c.open_time, c);
+  }
+  for (const c of existingSeries) {
+    byEpoch.set(c.open_time, c);
+  }
+
+  let merged = Array.from(byEpoch.values()).sort((a, b) => a.open_time - b.open_time);
+  if (merged.length > MAX_STORED_CANDLES_PER_SERIES) {
+    merged = merged.slice(-MAX_STORED_CANDLES_PER_SERIES);
+  }
+
+  const recomputed = recomputeStreakSummary(
+    symbol,
+    timeframe,
+    merged,
+    dojiMode,
+    markComplete || Boolean(prevSummary.backfill_complete)
+  );
+
+  setSeriesCache(key, merged);
+  summaries.set(key, recomputed);
+
+  await enqueueSeriesWrite(symbol, timeframe, merged);
+  await enqueueSummaryWrite();
+
+  return { summary: recomputed, prependedCount: freshOlder.length };
+}
+
+export async function markPairBackfillComplete(
+  symbol: string,
+  timeframe: CandleTimeframe
+): Promise<void> {
+  await initCandleStore();
+  const key = makePairKey(symbol, timeframe);
+  const prev = getPairSummary(symbol, timeframe);
+  if (prev.backfill_complete) return;
+  summaries.set(key, { ...prev, backfill_complete: true, updated_at: Date.now() });
+  await enqueueSummaryWrite();
 }
 
 /**
@@ -272,9 +368,19 @@ export async function setDojiModeAndRecompute(
   for (const symbol of ALL_MARKET_SYMBOLS) {
     for (const tf of ALL_CANDLE_TIMEFRAMES) {
       const key = makePairKey(symbol, tf);
+      const prev = getPairSummary(symbol, tf);
       const series = await loadSeriesFromDisk(symbol, tf);
       if (series.length > 0) {
-        summaries.set(key, recomputeStreakSummary(symbol, tf, series, nextDojiMode));
+        summaries.set(
+          key,
+          recomputeStreakSummary(
+            symbol,
+            tf,
+            series,
+            nextDojiMode,
+            Boolean(prev.backfill_complete)
+          )
+        );
       }
     }
   }

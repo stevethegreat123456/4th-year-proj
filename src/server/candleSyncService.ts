@@ -28,27 +28,38 @@ import {
   getStoredDojiMode,
   initCandleStore,
   makePairKey,
+  markPairBackfillComplete,
+  prependHistoricalCandles,
   setDojiModeAndRecompute,
 } from "./candleStore.ts";
 
 const PUBLIC_WS_URL = "wss://api.derivws.com/trading/v1/options/ws/public";
-const MAX_INFLIGHT_REQUESTS = 4;
-const MIN_REQUEST_SPACING_MS = 60;
+const MAX_INFLIGHT_FORWARD = 2;
+const MAX_INFLIGHT_BACKWARD = 1;
+const MIN_FORWARD_SPACING_MS = 220;
+const MIN_BACKWARD_SPACING_MS = 1350;
 const REQUEST_TIMEOUT_MS = 15000;
 const SCHEDULER_CHECK_MS = 30000;
+const MAX_CANDLES_PER_DERIV_REQUEST = 5000;
 
 interface SyncTask {
   symbol: string;
   timeframe: CandleTimeframe;
   granularity: number;
+  direction: "forward" | "backward";
   latestClosedOpenEpoch: number;
   lastSyncedEpoch: number | null;
+  targetEndEpoch?: number;
   attempts: number;
 }
 
 interface InflightTask {
   task: SyncTask;
   timeoutId: ReturnType<typeof setTimeout>;
+}
+
+function makeTaskKey(symbol: string, timeframe: CandleTimeframe, direction: "forward" | "backward") {
+  return `${makePairKey(symbol, timeframe)}::${direction}`;
 }
 
 let ioRef: Server | null = null;
@@ -67,6 +78,8 @@ const queuedKeys = new Set<string>();
 const inflight = new Map<number, InflightTask>();
 let reqCounter = 50000;
 let lastRequestSentAt = 0;
+let rateLimitUntil = 0;
+let consecutiveRateLimits = 0;
 
 let syncStatus: CandleSyncStatus = {
   isSyncing: false,
@@ -132,6 +145,8 @@ export async function updateAltCandleConfig(
     }
   }
 
+  const prevLookback = activeConfig.initialLookback;
+
   activeConfig = {
     enabledTimeframes:
       nextTimeframes.length > 0 ? nextTimeframes : [...ALL_CANDLE_TIMEFRAMES],
@@ -139,7 +154,10 @@ export async function updateAltCandleConfig(
     timeframeThresholds: nextTimeframeThresholds,
     initialLookback: Math.max(
       30,
-      Math.min(1000, Math.round(Number(partial.initialLookback ?? activeConfig.initialLookback) || 300))
+      Math.min(
+        110000,
+        Math.round(Number(partial.initialLookback ?? activeConfig.initialLookback) || 110000)
+      )
     ),
     dojiMode:
       partial.dojiMode === "skip" || partial.dojiMode === "reset"
@@ -166,6 +184,10 @@ export async function updateAltCandleConfig(
 
   if (activeConfig.dojiMode !== prevDojiMode) {
     await setDojiModeAndRecompute(activeConfig.dojiMode);
+  }
+
+  if (activeConfig.initialLookback > prevLookback) {
+    void triggerIncrementalCandleSync();
   }
 
   scheduleNextBoundaryWakeup();
@@ -281,19 +303,45 @@ function ensureSocketConnected(): void {
     inflight.delete(reqId);
 
     const { task } = entry;
-    const key = makePairKey(task.symbol, task.timeframe);
+    const taskKey = makeTaskKey(task.symbol, task.timeframe, task.direction);
 
     if (data.error) {
-      if (task.attempts < 2) {
-        queue.push({ ...task, attempts: task.attempts + 1 });
+      const errMsg = String(data.error.message || "API error");
+      const isRateLimit =
+        data.error.code === "RateLimit" || /rate\s*limit/i.test(errMsg);
+
+      if (isRateLimit) {
+        consecutiveRateLimits += 1;
+        const cooldownMs = Math.min(60000, 15000 * consecutiveRateLimits);
+        rateLimitUntil = Date.now() + cooldownMs;
+        syncStatus.lastError = `Deriv ticks_history rate limit — pausing ${Math.round(
+          cooldownMs / 1000
+        )}s before resuming`;
+        if (task.attempts < 6) {
+          enqueueTask({ ...task, attempts: task.attempts + 1 }, task.direction === "forward");
+        } else {
+          queuedKeys.delete(taskKey);
+          if (task.direction === "forward") {
+            syncStatus.syncedPairs += 1;
+          }
+        }
+      } else if (task.attempts < 2) {
+        enqueueTask({ ...task, attempts: task.attempts + 1 }, task.direction === "forward");
       } else {
-        queuedKeys.delete(key);
-        syncStatus.syncedPairs += 1;
-        syncStatus.lastError = `${task.symbol} ${task.timeframe}: ${data.error.message || "API error"}`;
+        queuedKeys.delete(taskKey);
+        if (task.direction === "forward") {
+          syncStatus.syncedPairs += 1;
+        }
+        syncStatus.lastError = `${task.symbol} ${task.timeframe}: ${errMsg}`;
       }
       finishTaskCheck();
       pumpQueue();
       return;
+    }
+
+    consecutiveRateLimits = 0;
+    if (syncStatus.lastError) {
+      syncStatus.lastError = null;
     }
 
     const rawCandles: Array<{
@@ -318,9 +366,17 @@ function ensureSocketConnected(): void {
       if (openTime + task.granularity > nowSec) {
         continue;
       }
-      // Strictly reject already-persisted timestamps
-      if (task.lastSyncedEpoch !== null && openTime <= task.lastSyncedEpoch) {
-        continue;
+
+      if (task.direction === "forward") {
+        // Strictly reject already-persisted timestamps
+        if (task.lastSyncedEpoch !== null && openTime <= task.lastSyncedEpoch) {
+          continue;
+        }
+      } else {
+        // Backward chunk: strictly older than targetEndEpoch + 1
+        if (task.targetEndEpoch !== undefined && openTime > task.targetEndEpoch) {
+          continue;
+        }
       }
 
       closedCandles.push({
@@ -334,21 +390,93 @@ function ensureSocketConnected(): void {
       });
     }
 
-    if (closedCandles.length > 0) {
-      const { summary, appendedCount } = await appendClosedCandles(
-        task.symbol,
-        task.timeframe,
-        closedCandles,
-        activeConfig.dojiMode
-      );
-      if (appendedCount > 0 && task.lastSyncedEpoch !== null) {
-        // Alert only on live incremental new closed candles (not initial backfill)
-        maybeEmitSignalAlert(summary, closedCandles[closedCandles.length - 1]);
+    queuedKeys.delete(taskKey);
+
+    if (task.direction === "forward") {
+      let updatedSummary: CandleStreakSummary | null = null;
+      if (closedCandles.length > 0) {
+        const { summary, appendedCount } = await appendClosedCandles(
+          task.symbol,
+          task.timeframe,
+          closedCandles,
+          activeConfig.dojiMode
+        );
+        updatedSummary = summary;
+        if (appendedCount > 0 && task.lastSyncedEpoch !== null) {
+          // Alert only on live incremental new closed candles (not initial backfill)
+          maybeEmitSignalAlert(summary, closedCandles[closedCandles.length - 1]);
+        }
+      } else {
+        updatedSummary = getPairSummary(task.symbol, task.timeframe);
+      }
+
+      syncStatus.syncedPairs += 1;
+
+      // If this pair still needs deeper history up to initialLookback, enqueue backward chunk
+      if (
+        updatedSummary &&
+        !updatedSummary.backfill_complete &&
+        updatedSummary.total_candles < activeConfig.initialLookback &&
+        updatedSummary.earliest_synced_epoch !== null
+      ) {
+        const bKey = makeTaskKey(task.symbol, task.timeframe, "backward");
+        if (!queuedKeys.has(bKey)) {
+          queuedKeys.add(bKey);
+          enqueueTask(
+            {
+              symbol: task.symbol,
+              timeframe: task.timeframe,
+              granularity: task.granularity,
+              direction: "backward",
+              latestClosedOpenEpoch: task.latestClosedOpenEpoch,
+              lastSyncedEpoch: updatedSummary.last_synced_epoch,
+              targetEndEpoch: updatedSummary.earliest_synced_epoch - 1,
+              attempts: 0,
+            },
+            false
+          );
+        }
+      }
+    } else {
+      // Backward chunk response
+      if (closedCandles.length === 0) {
+        await markPairBackfillComplete(task.symbol, task.timeframe);
+      } else {
+        const { summary: updatedSummary, prependedCount } = await prependHistoricalCandles(
+          task.symbol,
+          task.timeframe,
+          closedCandles,
+          activeConfig.dojiMode,
+          false
+        );
+        if (prependedCount === 0) {
+          await markPairBackfillComplete(task.symbol, task.timeframe);
+        } else if (
+          !updatedSummary.backfill_complete &&
+          updatedSummary.total_candles < activeConfig.initialLookback &&
+          updatedSummary.earliest_synced_epoch !== null
+        ) {
+          const bKey = makeTaskKey(task.symbol, task.timeframe, "backward");
+          if (!queuedKeys.has(bKey)) {
+            queuedKeys.add(bKey);
+            enqueueTask(
+              {
+                symbol: task.symbol,
+                timeframe: task.timeframe,
+                granularity: task.granularity,
+                direction: "backward",
+                latestClosedOpenEpoch: task.latestClosedOpenEpoch,
+                lastSyncedEpoch: updatedSummary.last_synced_epoch,
+                targetEndEpoch: updatedSummary.earliest_synced_epoch - 1,
+                attempts: 0,
+              },
+              false
+            );
+          }
+        }
       }
     }
 
-    queuedKeys.delete(key);
-    syncStatus.syncedPairs += 1;
     finishTaskCheck();
     pumpQueue();
   });
@@ -393,9 +521,27 @@ function finishTaskCheck() {
   }
 }
 
+function enqueueTask(task: SyncTask, front = false) {
+  if (front) {
+    queue.unshift(task);
+    return;
+  }
+  if (task.direction === "forward") {
+    // Place forward incremental tasks before background backward backfill chunks
+    const firstBackwardIdx = queue.findIndex((t) => t.direction === "backward");
+    if (firstBackwardIdx === -1) {
+      queue.push(task);
+    } else {
+      queue.splice(firstBackwardIdx, 0, task);
+    }
+  } else {
+    queue.push(task);
+  }
+}
+
 function sendTaskRequest(task: SyncTask) {
   if (!ws || ws.readyState !== WebSocket.OPEN) {
-    queue.unshift(task);
+    enqueueTask(task, task.direction === "forward");
     ensureSocketConnected();
     return;
   }
@@ -409,29 +555,42 @@ function sendTaskRequest(task: SyncTask) {
     ticks_history: task.symbol,
     style: "candles",
     granularity: task.granularity,
-    end: String(closedEnd),
     adjust_start_time: 1,
     req_id: reqId,
   };
 
-  if (task.lastSyncedEpoch === null) {
-    payload.count = activeConfig.initialLookback;
+  if (task.direction === "backward" && task.targetEndEpoch !== undefined) {
+    const currentCount = getPairSummary(task.symbol, task.timeframe).total_candles;
+    const remaining = Math.max(100, activeConfig.initialLookback - currentCount);
+    payload.end = String(task.targetEndEpoch);
+    payload.count = Math.min(MAX_CANDLES_PER_DERIV_REQUEST, remaining);
   } else {
-    const startEpoch = task.lastSyncedEpoch + task.granularity;
-    const minBoundedStart = latestClosedOpen - 4500 * task.granularity;
-    payload.start = Math.max(startEpoch, minBoundedStart);
+    payload.end = String(closedEnd);
+    if (task.lastSyncedEpoch === null) {
+      payload.count = Math.min(MAX_CANDLES_PER_DERIV_REQUEST, activeConfig.initialLookback);
+    } else {
+      const startEpoch = task.lastSyncedEpoch + task.granularity;
+      const gapCandles = Math.floor((latestClosedOpen - task.lastSyncedEpoch) / task.granularity);
+      if (gapCandles > 2000) {
+        payload.count = MAX_CANDLES_PER_DERIV_REQUEST;
+      } else {
+        payload.start = startEpoch;
+      }
+    }
   }
 
   const timeoutId = setTimeout(() => {
     const entry = inflight.get(reqId);
     if (!entry) return;
     inflight.delete(reqId);
-    const key = makePairKey(task.symbol, task.timeframe);
+    const taskKey = makeTaskKey(task.symbol, task.timeframe, task.direction);
     if (task.attempts < 2) {
-      queue.push({ ...task, attempts: task.attempts + 1 });
+      enqueueTask({ ...task, attempts: task.attempts + 1 }, task.direction === "forward");
     } else {
-      queuedKeys.delete(key);
-      syncStatus.syncedPairs += 1;
+      queuedKeys.delete(taskKey);
+      if (task.direction === "forward") {
+        syncStatus.syncedPairs += 1;
+      }
       syncStatus.lastError = `Timed out syncing ${task.symbol} ${task.timeframe}`;
     }
     finishTaskCheck();
@@ -447,7 +606,7 @@ function sendTaskRequest(task: SyncTask) {
   } catch (err: any) {
     clearTimeout(timeoutId);
     inflight.delete(reqId);
-    queue.unshift(task);
+    enqueueTask(task, true);
     syncStatus.lastError = err?.message || "Failed sending candle request";
   }
 }
@@ -465,13 +624,24 @@ function pumpQueue() {
     ensureSocketConnected();
     return;
   }
-  if (inflight.size >= MAX_INFLIGHT_REQUESTS) {
+
+  const nowMs = Date.now();
+  if (rateLimitUntil > nowMs) {
+    pumpTimer = setTimeout(pumpQueue, rateLimitUntil - nowMs + 100);
     return;
   }
 
-  const elapsed = Date.now() - lastRequestSentAt;
-  if (elapsed < MIN_REQUEST_SPACING_MS) {
-    pumpTimer = setTimeout(pumpQueue, MIN_REQUEST_SPACING_MS - elapsed);
+  const headTask = queue[0];
+  const isForward = headTask.direction === "forward";
+  const maxInflight = isForward ? MAX_INFLIGHT_FORWARD : MAX_INFLIGHT_BACKWARD;
+  if (inflight.size >= maxInflight) {
+    return;
+  }
+
+  const requiredSpacing = isForward ? MIN_FORWARD_SPACING_MS : MIN_BACKWARD_SPACING_MS;
+  const elapsed = nowMs - lastRequestSentAt;
+  if (elapsed < requiredSpacing) {
+    pumpTimer = setTimeout(pumpQueue, requiredSpacing - elapsed);
     return;
   }
 
@@ -480,8 +650,13 @@ function pumpQueue() {
   syncStatus.pendingPairs = queue.length + inflight.size + 1;
   sendTaskRequest(nextTask);
 
-  if (queue.length > 0 && inflight.size < MAX_INFLIGHT_REQUESTS) {
-    pumpTimer = setTimeout(pumpQueue, MIN_REQUEST_SPACING_MS);
+  if (queue.length > 0) {
+    const nextIsForward = queue[0].direction === "forward";
+    const nextSpacing = nextIsForward ? MIN_FORWARD_SPACING_MS : MIN_BACKWARD_SPACING_MS;
+    const nextCap = nextIsForward ? MAX_INFLIGHT_FORWARD : MAX_INFLIGHT_BACKWARD;
+    if (inflight.size < nextCap) {
+      pumpTimer = setTimeout(pumpQueue, nextSpacing);
+    }
   }
 }
 
@@ -499,8 +674,10 @@ export async function triggerIncrementalCandleSync(options?: {
     : [...ALL_CANDLE_TIMEFRAMES];
 
   const nowSec = Math.floor(Date.now() / 1000);
-  let newlyQueued = 0;
-  let skipped = 0;
+  let newlyQueuedForward = 0;
+  let newlyQueuedBackward = 0;
+  let skippedForward = 0;
+  const isBoundaryPriority = Boolean(options?.timeframes?.length);
 
   // Order timeframes smallest -> largest so 5m/15m candle opens sync first
   for (const tf of targetTimeframes) {
@@ -508,38 +685,80 @@ export async function triggerIncrementalCandleSync(options?: {
     const latestClosedOpen = getLatestClosedCandleOpenEpoch(meta.granularity, nowSec);
 
     for (const symbol of targetSymbols) {
-      const key = makePairKey(symbol, tf);
-      if (queuedKeys.has(key)) continue;
-
+      const fKey = makeTaskKey(symbol, tf, "forward");
       const summary = getPairSummary(symbol, tf);
+
       if (
         summary.last_synced_epoch !== null &&
         summary.last_synced_epoch >= latestClosedOpen
       ) {
-        skipped += 1;
-        continue;
+        skippedForward += 1;
+      } else if (!queuedKeys.has(fKey)) {
+        queuedKeys.add(fKey);
+        enqueueTask(
+          {
+            symbol,
+            timeframe: tf,
+            granularity: meta.granularity,
+            direction: "forward",
+            latestClosedOpenEpoch: latestClosedOpen,
+            lastSyncedEpoch: summary.last_synced_epoch,
+            attempts: 0,
+          },
+          isBoundaryPriority
+        );
+        newlyQueuedForward += 1;
       }
+    }
+  }
 
-      queuedKeys.add(key);
-      queue.push({
-        symbol,
-        timeframe: tf,
-        granularity: meta.granularity,
-        latestClosedOpenEpoch: latestClosedOpen,
-        lastSyncedEpoch: summary.last_synced_epoch,
-        attempts: 0,
-      });
-      newlyQueued += 1;
+  // Queue backward 1-year historical backfill largest -> smallest timeframe (1d/4h/1h finish fast, then 30m/15m/5m)
+  if (!isBoundaryPriority) {
+    const backwardTfs = [...targetTimeframes]
+      .filter((tf) => activeConfig.enabledTimeframes.includes(tf))
+      .reverse();
+    for (const tf of backwardTfs) {
+      const meta = getTimeframeMeta(tf);
+      const latestClosedOpen = getLatestClosedCandleOpenEpoch(meta.granularity, nowSec);
+      for (const symbol of targetSymbols) {
+        const summary = getPairSummary(symbol, tf);
+        if (
+          summary.last_synced_epoch !== null &&
+          !summary.backfill_complete &&
+          summary.total_candles < activeConfig.initialLookback
+        ) {
+          const bKey = makeTaskKey(symbol, tf, "backward");
+          if (!queuedKeys.has(bKey)) {
+            const earliest = summary.earliest_synced_epoch ?? summary.last_synced_epoch;
+            queuedKeys.add(bKey);
+            enqueueTask(
+              {
+                symbol,
+                timeframe: tf,
+                granularity: meta.granularity,
+                direction: "backward",
+                latestClosedOpenEpoch: latestClosedOpen,
+                lastSyncedEpoch: summary.last_synced_epoch,
+                targetEndEpoch: earliest - 1,
+                attempts: 0,
+              },
+              false
+            );
+            newlyQueuedBackward += 1;
+          }
+        }
+      }
     }
   }
 
   syncStatus.totalPairs = ALL_MARKET_SYMBOLS.length * ALL_CANDLE_TIMEFRAMES.length;
-  syncStatus.skippedUpToDatePairs = skipped;
+  syncStatus.skippedUpToDatePairs = skippedForward;
   syncStatus.nextScheduledAt = Date.now() + SCHEDULER_CHECK_MS;
 
+  const newlyQueued = newlyQueuedForward + newlyQueuedBackward;
   if (newlyQueued > 0) {
     if (!syncStatus.isSyncing) {
-      syncStatus.syncedPairs = skipped;
+      syncStatus.syncedPairs = skippedForward;
     }
     syncStatus.isSyncing = true;
     syncStatus.pendingPairs = queue.length + inflight.size;
