@@ -1,5 +1,6 @@
 import { Server } from "socket.io";
 import { getSupabase } from "./supabase.ts";
+import { syncAltCandleConfigFromSettings } from "./candleSyncService.ts";
 
 let isRunning = false;
 let currentSettings: any = null;
@@ -81,6 +82,7 @@ export async function initBot() {
     const { data: settingsRow } = await supabase.from('bot_data').select('data').eq('id', 'settings').single();
     if (settingsRow && settingsRow.data) {
       currentSettings = stripSecretsFromSettings(settingsRow.data);
+      await syncAltCandleConfigFromSettings(currentSettings);
     }
     
     const { data: stateRow } = await supabase.from('bot_data').select('data').eq('id', 'state').single();
@@ -165,6 +167,7 @@ export function startBotEngine(io: Server) {
       if (data.type === 'UPDATE_SETTINGS') {
         currentSettings = stripSecretsFromSettings(data.settings);
         saveSettings(currentSettings);
+        void syncAltCandleConfigFromSettings(currentSettings);
         socket.broadcast.emit('bot_sync', { currentSettings });
       }
 
@@ -175,6 +178,7 @@ export function startBotEngine(io: Server) {
       if (data.type === 'START') {
         currentSettings = stripSecretsFromSettings(data.settings);
         saveSettings(currentSettings);
+        void syncAltCandleConfigFromSettings(currentSettings);
         isRunning = true;
         saveState();
       }

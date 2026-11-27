@@ -7,9 +7,11 @@ import { TradeLog } from './TradeLog';
 import { StatsPanel } from './StatsPanel';
 import { BacktestLab } from './BacktestLab';
 import { DigitCircles } from './DigitCircles';
+import { CandleMonitor } from './CandleMonitor';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { io, Socket } from 'socket.io-client';
-import { Activity, AlertTriangle, CircleDot, FlaskConical, X } from 'lucide-react';
+import { Activity, AlertTriangle, CandlestickChart, CircleDot, FlaskConical, X } from 'lucide-react';
+import { getTimeframeMeta } from '../utils/alternatingCandleStrategy';
 
 import { DerivAuth } from './DerivAuth';
 import { getAuthInfo, getStoredOAuthClientId, refreshAccessToken, DEFAULT_APP_ID } from '../utils/derivAuth';
@@ -28,7 +30,7 @@ export function Dashboard() {
   const workerRef = useRef<Worker | null>(null);
 
   const [isPending, setIsPending] = React.useState(false);
-  const [activeView, setActiveView] = React.useState<'live' | 'dcircles' | 'backtest'>('live');
+  const [activeView, setActiveView] = React.useState<'live' | 'dcircles' | 'candles' | 'backtest'>('live');
   const [alertBanner, setAlertBanner] = React.useState<{
     type: 'error' | 'warning' | 'info';
     message: string;
@@ -67,6 +69,16 @@ export function Dashboard() {
               settings: { ...useStore.getState().settings, appId: cfg.appId }
             });
           }
+        }
+      })
+      .catch(() => {});
+
+    // Hydrate initial persisted alternating-candle summaries & signals
+    fetch('/api/candles/state')
+      .then(res => (res.ok ? res.json() : null))
+      .then(payload => {
+        if (payload?.summaries) {
+          useStore.getState().setCandleSyncPayload(payload);
         }
       })
       .catch(() => {});
@@ -226,6 +238,15 @@ export function Dashboard() {
           type: 'error',
           message: `Deriv Auth Error: ${msg.message || 'Authentication failed'}`,
         });
+      } else if (msg.type === 'CANDLE_CYCLES_SYNC') {
+        useStore.getState().setAltCandleCycles(Array.isArray(msg.cycles) ? msg.cycles : []);
+      } else if (msg.type === 'CANDLE_STATUS_MSG') {
+        if (msg.message) {
+          setAlertBanner({
+            type: msg.level === 'error' ? 'error' : msg.level === 'warning' ? 'warning' : 'info',
+            message: msg.message,
+          });
+        }
       } else if (msg.type === 'ERROR') {
         setIsPending(false);
         setAlertBanner({
@@ -302,6 +323,78 @@ export function Dashboard() {
       useStore.getState().setTradeLog(mapped);
     });
 
+    socketRef.current.on('candle_sync_update', (payload) => {
+      if (payload?.summaries) {
+        useStore.getState().setCandleSyncPayload(payload);
+      }
+    });
+
+    socketRef.current.on('candle_boundary_closed', (boundary) => {
+      if (boundary?.symbol && boundary?.closedCandle) {
+        workerRef.current?.postMessage({ type: 'CANDLE_BOUNDARY_CLOSED', boundary });
+      }
+    });
+
+    socketRef.current.on('candle_signal_alert', (payload) => {
+      const incoming = Array.isArray(payload?.signals)
+        ? payload.signals
+        : payload?.symbol && payload?.timeframe
+          ? [payload]
+          : [];
+      if (incoming.length === 0) return;
+
+      const state = useStore.getState();
+      const s = state.settings;
+      const enabledTfs = Array.isArray(s.altCandleTimeframes) ? s.altCandleTimeframes : [];
+      const selectedSet = new Set(Array.isArray(s.selectedMarkets) ? s.selectedMarkets : ALL_MARKET_SYMBOLS);
+      const subscribedSet = new Set(Array.isArray(s.subscribedMarkets) ? s.subscribedMarkets : ALL_MARKET_SYMBOLS);
+
+      const eligible = incoming.filter(
+        (sig: any) =>
+          sig?.triggered &&
+          sig?.contractType &&
+          sig?.lastSyncedEpoch &&
+          selectedSet.has(sig.symbol) &&
+          subscribedSet.has(sig.symbol) &&
+          (enabledTfs.length === 0 || enabledTfs.includes(sig.timeframe))
+      );
+
+      if (eligible.length === 0) return;
+
+      const topSig = [...eligible].sort(
+        (a: any, b: any) => b.currentStreak - a.currentStreak || b.maxHistoricalStreak - a.maxHistoricalStreak
+      )[0];
+
+      const actionLabel = topSig.contractType === 'CALL' ? 'BUY' : 'SELL';
+      setAlertBanner({
+        type: 'info',
+        message: `Alt Candle Signal: ${topSig.symbol} (${topSig.timeframe}) ${topSig.currentStreak}/${topSig.thresholdUsed ?? topSig.maxHistoricalStreak} -> ${actionLabel}`,
+      });
+
+      if (state.isRunning && s.strategy === 'ALT_CANDLE') {
+        const meta = getTimeframeMeta(topSig.timeframe);
+        workerRef.current?.postMessage({
+          type: 'CANDLE_SIGNAL',
+          signal: {
+            symbol: topSig.symbol,
+            timeframe: topSig.timeframe,
+            granularity: meta.granularity,
+            duration: meta.duration,
+            durationUnit: meta.durationUnit,
+            contractType: topSig.contractType,
+            openTime: topSig.lastSyncedEpoch,
+            targetCandleOpenEpoch:
+              topSig.targetCandleOpenEpoch ?? topSig.lastSyncedEpoch + meta.granularity,
+            currentStreak: topSig.currentStreak,
+            maxHistoricalStreak: topSig.maxHistoricalStreak,
+            previousCandlePolarity: topSig.previousCandlePolarity ?? topSig.lastPolarity ?? null,
+            lastEffectivePolarity: topSig.lastEffectivePolarity ?? null,
+            forceManual: false,
+          },
+        });
+      }
+    });
+
     return () => {
       worker.terminate();
       socketRef.current?.disconnect();
@@ -319,12 +412,36 @@ export function Dashboard() {
     const handleVirtualTopup = () => {
       workerRef.current?.postMessage({ type: 'TOPUP' });
     };
+    const handleManualCandleTrade = (e: any) => {
+      const sig = e?.detail;
+      if (!sig || !sig.symbol) return;
+      const currentSettings = useStore.getState().settings;
+      if (!currentSettings.apiToken) {
+        setAlertBanner({
+          type: 'warning',
+          message: 'Log in with your Deriv account or paste an API token to execute candle trades.',
+        });
+        window.dispatchEvent(new CustomEvent('open_deriv_login_modal'));
+        return;
+      }
+      workerRef.current?.postMessage({
+        type: 'CANDLE_SIGNAL',
+        signal: sig,
+      });
+    };
+    const handleResetCandleCycles = () => {
+      workerRef.current?.postMessage({ type: 'CANDLE_RESET_CYCLES' });
+    };
     window.addEventListener('bot_settings_changed', handleSettingsChange);
     window.addEventListener('deriv_topup_virtual', handleVirtualTopup);
+    window.addEventListener('execute_candle_signal', handleManualCandleTrade);
+    window.addEventListener('reset_candle_cycles', handleResetCandleCycles);
     
     return () => {
       window.removeEventListener('bot_settings_changed', handleSettingsChange);
       window.removeEventListener('deriv_topup_virtual', handleVirtualTopup);
+      window.removeEventListener('execute_candle_signal', handleManualCandleTrade);
+      window.removeEventListener('reset_candle_cycles', handleResetCandleCycles);
     };
   }, []);
 
@@ -374,6 +491,18 @@ export function Dashboard() {
             >
               <CircleDot size={12} />
               <span>D-Circles</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('candles')}
+              className={`px-2.5 py-1 rounded flex items-center gap-1.5 font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                activeView === 'candles'
+                  ? 'bg-[#27272a] text-[#c084fc]'
+                  : 'text-[#a1a1aa] hover:text-[#e4e4e7]'
+              }`}
+            >
+              <CandlestickChart size={12} />
+              <span>Alt Candles</span>
             </button>
             <button
               type="button"
@@ -461,7 +590,13 @@ export function Dashboard() {
           <>
             <div className="flex-1 flex flex-col overflow-hidden">
               <div className="flex-1 overflow-y-auto p-3 sm:p-5">
-                {activeView === 'dcircles' ? <DigitCircles /> : <MarketGrid />}
+                {activeView === 'dcircles' ? (
+                  <DigitCircles />
+                ) : activeView === 'candles' ? (
+                  <CandleMonitor />
+                ) : (
+                  <MarketGrid />
+                )}
               </div>
               <div className="shrink-0 h-[120px] sm:h-[140px]">
                 <TradeLog />
