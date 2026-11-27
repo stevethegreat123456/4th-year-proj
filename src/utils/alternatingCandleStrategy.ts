@@ -1,10 +1,10 @@
 import {
   ALL_CANDLE_TIMEFRAMES,
   CANDLE_TIMEFRAMES,
-  CandleDojiMode,
-  CandlePreviousDojiAction,
-  CandleSignalMode,
-  CandleTimeframe,
+  type CandleDojiMode,
+  type CandlePreviousDojiAction,
+  type CandleSignalMode,
+  type CandleTimeframe,
 } from './marketCatalog.ts';
 
 export type CandlePolarity = 'BULL' | 'BEAR' | 'DOJI';

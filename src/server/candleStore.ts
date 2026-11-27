@@ -3,12 +3,12 @@ import path from "path";
 import {
   ALL_CANDLE_TIMEFRAMES,
   ALL_MARKET_SYMBOLS,
-  CandleDojiMode,
-  CandleTimeframe,
+  type CandleDojiMode,
+  type CandleTimeframe,
 } from "../utils/marketCatalog.ts";
 import {
-  CandleStreakSummary,
-  StoredCandle,
+  type CandleStreakSummary,
+  type StoredCandle,
   applyClosedCandlesIncrementally,
   createEmptyStreakSummary,
   recomputeStreakSummary,

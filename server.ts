@@ -18,7 +18,7 @@ import {
 import {
   ALL_CANDLE_TIMEFRAMES,
   ALL_MARKET_SYMBOLS,
-  CandleTimeframe,
+  type CandleTimeframe,
 } from "./src/utils/marketCatalog.ts";
 
 dotenv.config();
