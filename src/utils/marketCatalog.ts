@@ -1,28 +1,5 @@
-export type StrategyType = 'DIGIT_OVER' | 'EVEN_ODD' | 'DCIRCLES_EVEN_ODD' | 'ALT_CANDLE';
+export type StrategyType = 'DIGIT_OVER' | 'EVEN_ODD' | 'DCIRCLES_EVEN_ODD';
 export type EvenOddMode = 'reversal' | 'follow';
-export type CandleTimeframe = '5m' | '15m' | '30m' | '1h' | '4h' | '1d';
-export type CandleDojiMode = 'reset' | 'skip';
-export type CandleSignalMode = 'exhaustion' | 'continuation';
-export type CandlePreviousDojiAction = 'skip' | 'fallback_non_doji';
-export type CandleRecoverySizing = 'multiplier' | 'fixed' | 'payout_recovery';
-export type CandleRecoveryDirection = 'follow_previous_closed' | 'same_as_initial';
-
-export const CANDLE_TIMEFRAMES: Array<{
-  id: CandleTimeframe;
-  label: string;
-  granularity: number;
-  duration: number;
-  durationUnit: 'm' | 'h' | 'd';
-}> = [
-  { id: '5m', label: '5m', granularity: 300, duration: 5, durationUnit: 'm' },
-  { id: '15m', label: '15m', granularity: 900, duration: 15, durationUnit: 'm' },
-  { id: '30m', label: '30m', granularity: 1800, duration: 30, durationUnit: 'm' },
-  { id: '1h', label: '1h', granularity: 3600, duration: 1, durationUnit: 'h' },
-  { id: '4h', label: '4h', granularity: 14400, duration: 4, durationUnit: 'h' },
-  { id: '1d', label: '1d', granularity: 86400, duration: 1, durationUnit: 'd' },
-];
-
-export const ALL_CANDLE_TIMEFRAMES: CandleTimeframe[] = ['5m', '15m', '30m', '1h', '4h', '1d'];
 
 export const SYNTHETIC_MARKET_CATALOG: Array<{
   symbol: string;

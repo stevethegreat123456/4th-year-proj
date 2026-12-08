@@ -8,18 +8,6 @@ import dotenv from "dotenv";
 import { startBotEngine, initBot } from "./src/server/botEngine.ts";
 import { initSupabase } from "./src/server/supabase.ts";
 import { analyzeBacktestWithGemini } from "./src/server/geminiAnalyst.ts";
-import {
-  buildCandleStatePayload,
-  getStoredCandleSeries,
-  startCandleSyncService,
-  triggerIncrementalCandleSync,
-  updateAltCandleConfig,
-} from "./src/server/candleSyncService.ts";
-import {
-  ALL_CANDLE_TIMEFRAMES,
-  ALL_MARKET_SYMBOLS,
-  type CandleTimeframe,
-} from "./src/utils/marketCatalog.ts";
 
 dotenv.config();
 
@@ -47,10 +35,14 @@ async function startServer() {
     res.send("Bot is running!");
   });
 
-  // Client configuration (Runtime App ID from environment variable)
+  // Client configuration (Runtime App ID and optional community invite URLs from environment variables)
   app.get("/api/config", (req, res) => {
     res.json({
-      appId: process.env.DERIV_APP_ID || process.env.VITE_DERIV_APP_ID || "1089"
+      appId: process.env.DERIV_APP_ID || process.env.VITE_DERIV_APP_ID || "1089",
+      whatsappCommunityUrl:
+        process.env.WHATSAPP_COMMUNITY_URL || process.env.VITE_WHATSAPP_COMMUNITY_URL || "",
+      telegramCommunityUrl:
+        process.env.TELEGRAM_COMMUNITY_URL || process.env.VITE_TELEGRAM_COMMUNITY_URL || "",
     });
   });
 
@@ -129,56 +121,8 @@ async function startServer() {
     }
   });
 
-  // Alternating Candle Sequence strategy API routes
-  app.get("/api/candles/state", (req, res) => {
-    res.json(buildCandleStatePayload());
-  });
-
-  app.get("/api/candles/series", async (req, res) => {
-    const symbol = String(req.query.symbol || "R_100");
-    const timeframe = String(req.query.timeframe || "5m") as CandleTimeframe;
-    const limit = Math.max(1, Math.min(2000, Number(req.query.limit) || 200));
-
-    if (!ALL_MARKET_SYMBOLS.includes(symbol as any)) {
-      return res.status(400).json({ error: `Unsupported symbol: ${symbol}` });
-    }
-    if (!ALL_CANDLE_TIMEFRAMES.includes(timeframe)) {
-      return res.status(400).json({ error: `Unsupported timeframe: ${timeframe}` });
-    }
-
-    try {
-      const candles = await getStoredCandleSeries(symbol, timeframe, limit);
-      return res.json({ symbol, timeframe, candles });
-    } catch (err: any) {
-      return res.status(500).json({ error: err?.message || "Failed reading stored candles" });
-    }
-  });
-
-  app.post("/api/candles/config", async (req, res) => {
-    try {
-      const config = await updateAltCandleConfig(req.body || {});
-      return res.json({ config, payload: buildCandleStatePayload() });
-    } catch (err: any) {
-      return res.status(500).json({ error: err?.message || "Failed updating candle config" });
-    }
-  });
-
-  app.post("/api/candles/sync", async (req, res) => {
-    try {
-      const { symbols, timeframes, config } = req.body || {};
-      if (config && typeof config === "object") {
-        await updateAltCandleConfig(config);
-      }
-      const status = await triggerIncrementalCandleSync({ symbols, timeframes });
-      return res.json({ status, payload: buildCandleStatePayload() });
-    } catch (err: any) {
-      return res.status(500).json({ error: err?.message || "Failed triggering incremental sync" });
-    }
-  });
-
-  // Start the underlying engine with socket.io and candle incremental sync
+  // Start the underlying engine with socket.io
   startBotEngine(io);
-  await startCandleSyncService(io);
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {

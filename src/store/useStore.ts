@@ -10,44 +10,20 @@ import {
 } from '../utils/derivAuth';
 
 import {
-  ALL_CANDLE_TIMEFRAMES,
   ALL_MARKET_SYMBOLS,
-  CANDLE_TIMEFRAMES,
-  CandleDojiMode,
-  CandlePreviousDojiAction,
-  CandleRecoveryDirection,
-  CandleRecoverySizing,
-  CandleSignalMode,
-  CandleTimeframe,
   EvenOddMode,
   SYNTHETIC_MARKET_CATALOG,
   StrategyType,
 } from '../utils/marketCatalog';
-import type {
-  AlternatingCandleSignal,
-  CandleStreakSummary,
-  CandleSyncStatus,
-} from '../utils/alternatingCandleStrategy';
 
 export type {
   DerivAccount,
   StrategyType,
   EvenOddMode,
-  CandleTimeframe,
-  CandleDojiMode,
-  CandlePreviousDojiAction,
-  CandleRecoverySizing,
-  CandleRecoveryDirection,
-  CandleSignalMode,
-  AlternatingCandleSignal,
-  CandleStreakSummary,
-  CandleSyncStatus,
 };
 export {
   ALL_MARKET_SYMBOLS,
   SYNTHETIC_MARKET_CATALOG,
-  CANDLE_TIMEFRAMES,
-  ALL_CANDLE_TIMEFRAMES,
 };
 
 export interface MarketData {
@@ -104,37 +80,10 @@ export interface Settings {
   strategy: StrategyType;
   evenOddMode: EvenOddMode;
   autoRotateTop3Over1?: boolean;
-  altCandleTimeframes?: CandleTimeframe[];
-  altCandleMinStreak?: number | null;
-  altCandleTimeframeThresholds?: Partial<Record<CandleTimeframe, number>>;
-  altCandleInitialLookback?: number;
-  altCandleDojiMode?: CandleDojiMode;
-  altCandlePreviousDojiAction?: CandlePreviousDojiAction;
-  altCandleMode?: CandleSignalMode;
-  altCandleTriggerOnHistMax?: boolean;
-  altCandleOpenWindowSec?: number;
-  altCandleRecoveryEnabled?: boolean;
-  altCandleRecoverySizing?: CandleRecoverySizing;
-  altCandleRecoveryMultiplier?: number;
-  altCandleFixedRecoveryStake?: number;
-  altCandleMaxRecoveryAttempts?: number;
-  altCandleRecoveryDirection?: CandleRecoveryDirection;
   selectedMarkets: string[]; // Explicit list of enabled symbols to trade on
   subscribedMarkets: string[]; // Explicit list of indices subscribed for live tick streaming
-}
-
-export interface CandleRecoveryCycleState {
-  key: string;
-  symbol: string;
-  timeframe: CandleTimeframe;
-  attemptsUsed: number;
-  maxAttempts: number;
-  cumulativeLoss: number;
-  nextStake: number;
-  lastTargetOpenEpoch: number;
-  waitingForBoundaryEpoch: number | null;
-  lastContractType: 'CALL' | 'PUT';
-  status: 'active_trade' | 'waiting_next_open' | 'scheduled';
+  whatsappCommunityUrl?: string;
+  telegramCommunityUrl?: string;
 }
 
 export interface AutoRotateMarketSummary {
@@ -180,16 +129,6 @@ interface AppState {
   setDCirclesSymbol: (symbol: string) => void;
   autoRotateInfo: AutoRotateInfo;
   setAutoRotateInfo: (info: Partial<AutoRotateInfo>) => void;
-  candleSummaries: CandleStreakSummary[];
-  candleSignals: AlternatingCandleSignal[];
-  candleSyncStatus: CandleSyncStatus;
-  altCandleCycles: CandleRecoveryCycleState[];
-  setAltCandleCycles: (cycles: CandleRecoveryCycleState[]) => void;
-  setCandleSyncPayload: (payload: {
-    summaries: CandleStreakSummary[];
-    signals: AlternatingCandleSignal[];
-    status: CandleSyncStatus;
-  }) => void;
   auth: AuthState;
   setAuth: (auth: Partial<AuthState>) => void;
   switchAccount: (account: DerivAccount) => void;
@@ -403,21 +342,6 @@ export const useStore = create<AppState>()((set) => ({
     evenOddMode: 'reversal',
     autoRotateTop3Over1:
       typeof window !== 'undefined' && localStorage.getItem('deriv_auto_rotate_over1') === 'true',
-    altCandleTimeframes: [...ALL_CANDLE_TIMEFRAMES],
-    altCandleMinStreak: null,
-    altCandleTimeframeThresholds: {},
-    altCandleInitialLookback: 110000,
-    altCandleDojiMode: 'reset',
-    altCandlePreviousDojiAction: 'skip',
-    altCandleMode: 'exhaustion',
-    altCandleTriggerOnHistMax: false,
-    altCandleOpenWindowSec: 12,
-    altCandleRecoveryEnabled: true,
-    altCandleRecoverySizing: 'multiplier',
-    altCandleRecoveryMultiplier: 2.1,
-    altCandleFixedRecoveryStake: 1,
-    altCandleMaxRecoveryAttempts: 3,
-    altCandleRecoveryDirection: 'follow_previous_closed',
     selectedMarkets: (() => {
       if (typeof window !== 'undefined') {
         try {
@@ -441,7 +365,15 @@ export const useStore = create<AppState>()((set) => ({
         } catch (e) {}
       }
       return [...ALL_MARKET_SYMBOLS];
-    })()
+    })(),
+    whatsappCommunityUrl:
+      (typeof window !== 'undefined' && localStorage.getItem('deriv_whatsapp_community_url')) ||
+      (import.meta as any).env?.VITE_WHATSAPP_COMMUNITY_URL ||
+      '',
+    telegramCommunityUrl:
+      (typeof window !== 'undefined' && localStorage.getItem('deriv_telegram_community_url')) ||
+      (import.meta as any).env?.VITE_TELEGRAM_COMMUNITY_URL ||
+      ''
   },
   setSettings: (newSettings) =>
     set((state) => {
@@ -449,15 +381,17 @@ export const useStore = create<AppState>()((set) => ({
       const normalizedStrategy: StrategyType =
         (newSettings.strategy as string) === 'RISE_FALL'
           ? 'EVEN_ODD'
-          : newSettings.strategy === 'ALT_CANDLE'
-            ? 'ALT_CANDLE'
-            : newSettings.strategy === 'DCIRCLES_EVEN_ODD'
-              ? 'DCIRCLES_EVEN_ODD'
-              : newSettings.strategy === 'EVEN_ODD'
-                ? 'EVEN_ODD'
-                : newSettings.strategy === 'DIGIT_OVER'
-                  ? 'DIGIT_OVER'
-                  : (state.settings.strategy || 'DIGIT_OVER');
+          : newSettings.strategy === 'DCIRCLES_EVEN_ODD'
+            ? 'DCIRCLES_EVEN_ODD'
+            : newSettings.strategy === 'EVEN_ODD'
+              ? 'EVEN_ODD'
+              : newSettings.strategy === 'DIGIT_OVER'
+                ? 'DIGIT_OVER'
+                : state.settings.strategy === 'DIGIT_OVER' ||
+                    state.settings.strategy === 'EVEN_ODD' ||
+                    state.settings.strategy === 'DCIRCLES_EVEN_ODD'
+                  ? state.settings.strategy
+                  : 'DIGIT_OVER';
       const normalizedSelectedMarkets = Array.isArray(newSettings.selectedMarkets)
         ? newSettings.selectedMarkets
         : legacyPayload.selectedMarket &&
@@ -478,72 +412,15 @@ export const useStore = create<AppState>()((set) => ({
         strategy: normalizedStrategy,
         evenOddMode: newSettings.evenOddMode || state.settings.evenOddMode || 'reversal',
         autoRotateTop3Over1: nextAutoRotate,
-        altCandleTimeframes:
-          Array.isArray(newSettings.altCandleTimeframes) && newSettings.altCandleTimeframes.length > 0
-            ? newSettings.altCandleTimeframes
-            : state.settings.altCandleTimeframes || [...ALL_CANDLE_TIMEFRAMES],
-        altCandleMinStreak:
-          newSettings.altCandleMinStreak !== undefined
-            ? newSettings.altCandleMinStreak === null ||
-              (newSettings.altCandleMinStreak as any) === '' ||
-              Number(newSettings.altCandleMinStreak) === 0
-              ? null
-              : Math.max(2, Math.min(50, Math.round(Number(newSettings.altCandleMinStreak))))
-            : state.settings.altCandleMinStreak ?? null,
-        altCandleTimeframeThresholds:
-          newSettings.altCandleTimeframeThresholds !== undefined
-            ? newSettings.altCandleTimeframeThresholds
-            : state.settings.altCandleTimeframeThresholds || {},
-        altCandleInitialLookback:
-          newSettings.altCandleInitialLookback !== undefined
-            ? Math.max(30, Math.min(110000, Number(newSettings.altCandleInitialLookback) || 110000))
-            : state.settings.altCandleInitialLookback || 110000,
-        altCandleDojiMode:
-          newSettings.altCandleDojiMode || state.settings.altCandleDojiMode || 'reset',
-        altCandlePreviousDojiAction:
-          newSettings.altCandlePreviousDojiAction ||
-          state.settings.altCandlePreviousDojiAction ||
-          'skip',
-        altCandleMode: newSettings.altCandleMode || state.settings.altCandleMode || 'exhaustion',
-        altCandleTriggerOnHistMax:
-          newSettings.altCandleTriggerOnHistMax !== undefined
-            ? Boolean(newSettings.altCandleTriggerOnHistMax)
-            : state.settings.altCandleTriggerOnHistMax !== undefined
-              ? state.settings.altCandleTriggerOnHistMax
-              : false,
-        altCandleOpenWindowSec:
-          newSettings.altCandleOpenWindowSec !== undefined
-            ? Math.max(3, Math.min(45, Number(newSettings.altCandleOpenWindowSec) || 12))
-            : state.settings.altCandleOpenWindowSec || 12,
-        altCandleRecoveryEnabled:
-          newSettings.altCandleRecoveryEnabled !== undefined
-            ? Boolean(newSettings.altCandleRecoveryEnabled)
-            : state.settings.altCandleRecoveryEnabled !== undefined
-              ? state.settings.altCandleRecoveryEnabled
-              : true,
-        altCandleRecoverySizing:
-          newSettings.altCandleRecoverySizing ||
-          state.settings.altCandleRecoverySizing ||
-          'multiplier',
-        altCandleRecoveryMultiplier:
-          newSettings.altCandleRecoveryMultiplier !== undefined
-            ? Math.max(1, Math.min(10, Number(newSettings.altCandleRecoveryMultiplier) || 2.1))
-            : state.settings.altCandleRecoveryMultiplier || 2.1,
-        altCandleFixedRecoveryStake:
-          newSettings.altCandleFixedRecoveryStake !== undefined
-            ? Math.max(0.35, Number(newSettings.altCandleFixedRecoveryStake) || 1)
-            : state.settings.altCandleFixedRecoveryStake || 1,
-        altCandleMaxRecoveryAttempts:
-          newSettings.altCandleMaxRecoveryAttempts !== undefined
-            ? Math.max(0, Math.min(10, Math.round(Number(newSettings.altCandleMaxRecoveryAttempts))))
-            : state.settings.altCandleMaxRecoveryAttempts !== undefined
-              ? state.settings.altCandleMaxRecoveryAttempts
-              : 3,
-        altCandleRecoveryDirection:
-          newSettings.altCandleRecoveryDirection ||
-          state.settings.altCandleRecoveryDirection ||
-          'follow_previous_closed',
         selectedMarkets: normalizedSelectedMarkets,
+        whatsappCommunityUrl:
+          newSettings.whatsappCommunityUrl !== undefined
+            ? newSettings.whatsappCommunityUrl
+            : state.settings.whatsappCommunityUrl || '',
+        telegramCommunityUrl:
+          newSettings.telegramCommunityUrl !== undefined
+            ? newSettings.telegramCommunityUrl
+            : state.settings.telegramCommunityUrl || '',
       };
       if (typeof window !== 'undefined') {
         localStorage.setItem('deriv_auto_rotate_over1', String(nextAutoRotate));
@@ -553,6 +430,8 @@ export const useStore = create<AppState>()((set) => ({
         if (Array.isArray(merged.subscribedMarkets)) {
           localStorage.setItem('deriv_subscribed_markets', JSON.stringify(merged.subscribedMarkets));
         }
+        localStorage.setItem('deriv_whatsapp_community_url', merged.whatsappCommunityUrl || '');
+        localStorage.setItem('deriv_telegram_community_url', merged.telegramCommunityUrl || '');
       }
       return {
         settings: merged,
@@ -672,27 +551,6 @@ export const useStore = create<AppState>()((set) => ({
   setAutoRotateInfo: (info) =>
     set((state) => ({
       autoRotateInfo: { ...state.autoRotateInfo, ...info },
-    })),
-  candleSummaries: [],
-  candleSignals: [],
-  candleSyncStatus: {
-    isSyncing: false,
-    lastRunAt: null,
-    nextScheduledAt: null,
-    pendingPairs: 0,
-    syncedPairs: 0,
-    totalPairs: ALL_MARKET_SYMBOLS.length * ALL_CANDLE_TIMEFRAMES.length,
-    deltaRequestsSent: 0,
-    skippedUpToDatePairs: 0,
-    lastError: null,
-  },
-  altCandleCycles: [],
-  setAltCandleCycles: (cycles) => set({ altCandleCycles: cycles }),
-  setCandleSyncPayload: (payload) =>
-    set(() => ({
-      candleSummaries: payload.summaries || [],
-      candleSignals: payload.signals || [],
-      candleSyncStatus: payload.status,
     })),
   isRunning: false,
   setIsRunning: (run) => set({ isRunning: run }),

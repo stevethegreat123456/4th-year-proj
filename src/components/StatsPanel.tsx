@@ -1,5 +1,7 @@
 import React from 'react';
+import { ExternalLink } from 'lucide-react';
 import { useStore } from '../store/useStore';
+import { TelegramIcon, WhatsAppIcon, sanitizeCommunityUrl } from './CommunityPanel';
 
 export function StatsPanel() {
   const sessionPnL = useStore(state => state.sessionPnL);
@@ -10,10 +12,16 @@ export function StatsPanel() {
   const stopLoss = useStore(state => state.settings.stopLoss);
   const baseStake = useStore(state => state.settings.globalStake);
   const currentStake = useStore(state => state.currentStake);
+  const whatsappUrl = sanitizeCommunityUrl(useStore(state => state.settings.whatsappCommunityUrl));
+  const telegramUrl = sanitizeCommunityUrl(useStore(state => state.settings.telegramCommunityUrl));
 
   const totalTrades = wins + losses;
   const winRate = totalTrades === 0 ? 0 : (wins / totalTrades) * 100;
   const isInRecovery = currentStake > baseStake + 0.001;
+
+  const openCommunityModal = (edit = false) => {
+    window.dispatchEvent(new CustomEvent('open_community_modal', { detail: { edit } }));
+  };
 
   return (
     <div className="flex flex-col gap-4 h-full">
@@ -69,6 +77,66 @@ export function StatsPanel() {
         </div>
       </div>
 
+      {/* Communities */}
+      <div className="pt-3 border-t border-[#27272a] space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold text-[#a1a1aa]">Join Community</span>
+          <button
+            type="button"
+            onClick={() => openCommunityModal(true)}
+            className="text-[11px] text-[#71717a] hover:text-[#e4e4e7] underline underline-offset-2 cursor-pointer"
+          >
+            {whatsappUrl || telegramUrl ? 'Edit Links' : 'Set Links'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {whatsappUrl ? (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#25D366]/35 bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] text-xs font-semibold whitespace-nowrap transition-colors"
+            >
+              <WhatsAppIcon size={14} />
+              <span>WhatsApp</span>
+              <ExternalLink size={11} />
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openCommunityModal(true)}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#27272a] bg-black/20 hover:border-[#25D366]/50 text-[#e4e4e7] hover:text-[#25D366] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <WhatsAppIcon size={14} />
+              <span>WhatsApp</span>
+            </button>
+          )}
+
+          {telegramUrl ? (
+            <a
+              href={telegramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#38bdf8]/35 bg-[#38bdf8]/10 hover:bg-[#38bdf8]/20 text-[#38bdf8] text-xs font-semibold whitespace-nowrap transition-colors"
+            >
+              <TelegramIcon size={14} />
+              <span>Telegram</span>
+              <ExternalLink size={11} />
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openCommunityModal(true)}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#27272a] bg-black/20 hover:border-[#38bdf8]/50 text-[#e4e4e7] hover:text-[#38bdf8] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+            >
+              <TelegramIcon size={14} />
+              <span>Telegram</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       <button 
         type="button"
         onClick={saveAndResetSession}
@@ -79,3 +147,4 @@ export function StatsPanel() {
     </div>
   );
 }
+

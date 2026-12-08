@@ -4,17 +4,14 @@ import {
   MarketData,
   ALL_MARKET_SYMBOLS,
   EvenOddMode,
-  AlternatingCandleSignal,
-  ALL_CANDLE_TIMEFRAMES,
 } from '../store/useStore';
-import { Target, Check, Filter, AlertTriangle, Radio, Binary, CircleDot, CandlestickChart, X } from 'lucide-react';
+import { Target, Check, Filter, AlertTriangle, Radio, Binary, CircleDot, X } from 'lucide-react';
 import { MarketMultiSelect } from './MarketMultiSelect';
 
 export function MarketGrid() {
   const markets = useStore((state) => state.markets);
   const settings = useStore((state) => state.settings);
   const autoRotateInfo = useStore((state) => state.autoRotateInfo);
-  const candleSignals = useStore((state) => state.candleSignals);
   const setSettings = useStore((state) => state.setSettings);
   const toggleMarketSelection = useStore((state) => state.toggleMarketSelection);
   const toggleSubscribedMarket = useStore((state) => state.toggleSubscribedMarket);
@@ -22,42 +19,14 @@ export function MarketGrid() {
   const setSubscribedMarkets = useStore((state) => state.setSubscribedMarkets);
   const lastLostSymbol = useStore((state) => state.lastLostSymbol);
   const isWaitingForRecovery = useStore((state) => state.isWaitingForRecovery);
+  const isRunning = useStore((state) => state.isRunning);
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
 
-  const isAltCandle = settings.strategy === 'ALT_CANDLE';
   const isEvenOdd = settings.strategy === 'EVEN_ODD';
   const isDCirclesEvenOdd = settings.strategy === 'DCIRCLES_EVEN_ODD';
   const isAutoTop3Over1 = settings.strategy === 'DIGIT_OVER' && Boolean(settings.autoRotateTop3Over1);
   const evenOddMode: EvenOddMode = settings.evenOddMode || 'reversal';
   const connectionStatus = useStore((state) => state.connectionStatus);
-
-  const signalsByMarket = useMemo(() => {
-    const enabledSet = new Set(
-      Array.isArray(settings.altCandleTimeframes) && settings.altCandleTimeframes.length > 0
-        ? settings.altCandleTimeframes
-        : ALL_CANDLE_TIMEFRAMES
-    );
-    const grouped: Record<string, AlternatingCandleSignal[]> = {};
-    for (const sig of candleSignals) {
-      if (!enabledSet.has(sig.timeframe)) continue;
-      if (!grouped[sig.symbol]) grouped[sig.symbol] = [];
-      grouped[sig.symbol].push(sig);
-    }
-    return grouped;
-  }, [candleSignals, settings.altCandleTimeframes]);
-
-  const altCandleThresholdLabel = useMemo(() => {
-    if (settings.altCandleMinStreak) {
-      return `OVR >= ${settings.altCandleMinStreak}`;
-    }
-    const vals = candleSignals
-      .filter((s) => s.thresholdUsed >= 2)
-      .map((s) => s.thresholdUsed);
-    if (vals.length === 0) return 'DATA BACKTEST MAX';
-    const min = Math.min(...vals);
-    const max = Math.max(...vals);
-    return min === max ? `DATA MAX ${max}` : `DATA MAX ${min}–${max}`;
-  }, [candleSignals, settings.altCandleMinStreak]);
 
   const handlePauseAutoTop3 = () => {
     const updated = { ...settings, autoRotateTop3Over1: false };
@@ -75,8 +44,13 @@ export function MarketGrid() {
 
   const marketList = Object.values(markets);
   const subscribedMarketList = marketList.filter((m) => subscribedMarkets.includes(m.symbol));
-  const displayedMarkets = showSelectedOnly
-    ? subscribedMarketList.filter((m) => selectedMarkets.includes(m.symbol))
+  const tradedMarketSet = new Set(selectedMarkets);
+  if (isRunning && isWaitingForRecovery && lastLostSymbol) {
+    tradedMarketSet.add(lastLostSymbol);
+  }
+  const isShowingTradedOnly = isRunning || showSelectedOnly;
+  const displayedMarkets = isShowingTradedOnly
+    ? subscribedMarketList.filter((m) => tradedMarketSet.has(m.symbol))
     : subscribedMarketList;
   const activeTradingCount = subscribedMarketList.filter((m) => selectedMarkets.includes(m.symbol)).length;
   const hasAnyData = subscribedMarketList.some((m) => m.currentPrice > 0);
@@ -87,12 +61,7 @@ export function MarketGrid() {
       {/* Unified Compact Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111114] border border-[#27272a] px-3 sm:px-4 py-2 rounded-lg text-[11px] font-mono">
         <div className="flex flex-wrap items-center gap-2">
-          {isAltCandle ? (
-            <span className="bg-[#a855f7]/10 text-[#c084fc] border border-[#a855f7]/30 px-2 py-0.5 rounded font-bold flex items-center gap-1.5 whitespace-nowrap">
-              <CandlestickChart size={12} />
-              ALT CANDLE · {altCandleThresholdLabel} · {(settings.altCandleMode || 'exhaustion') === 'exhaustion' ? 'PREV BAR' : 'ALTERNATE'}
-            </span>
-          ) : isDCirclesEvenOdd ? (
+          {isDCirclesEvenOdd ? (
             <span className="bg-[#00ff9c]/10 text-[#00ff9c] border border-[#00ff9c]/30 px-2 py-0.5 rounded font-bold flex items-center gap-1.5 whitespace-nowrap">
               <CircleDot size={12} />
               D-CIRCLES EVEN/ODD · 5K MOST &amp; LEAST
@@ -152,13 +121,18 @@ export function MarketGrid() {
           </button>
           <button
             type="button"
+            disabled={isRunning}
             onClick={() => setShowSelectedOnly((prev) => !prev)}
-            className={`px-2 py-1 rounded border text-[10px] uppercase font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
-              showSelectedOnly
+            className={`px-2 py-1 rounded border text-[10px] uppercase font-semibold flex items-center gap-1 transition-colors ${
+              isShowingTradedOnly
                 ? 'bg-[#00ff9c]/15 border-[#00ff9c]/50 text-[#00ff9c]'
                 : 'border-[#27272a] bg-white/5 text-[#a1a1aa] hover:text-[#e4e4e7]'
-            }`}
-            title="Show only markets enabled for trading"
+            } ${isRunning ? 'cursor-default' : 'cursor-pointer'}`}
+            title={
+              isRunning
+                ? 'Automatically showing only markets being traded while auto trading is active'
+                : 'Show only markets enabled for trading'
+            }
           >
             <Filter size={10} />
             Active Only
@@ -249,16 +223,26 @@ export function MarketGrid() {
         </div>
       ) : null}
 
-      {subscribedMarketList.length > 0 && showSelectedOnly && displayedMarkets.length === 0 ? (
+      {subscribedMarketList.length > 0 && isShowingTradedOnly && displayedMarkets.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 bg-[#111114] border border-[#27272a] border-dashed rounded-xl space-y-2 font-mono">
           <p className="text-xs text-[#a1a1aa]">No subscribed markets are enabled for trading.</p>
-          <button
-            type="button"
-            onClick={() => setShowSelectedOnly(false)}
-            className="text-[11px] text-[#00ff9c] hover:underline uppercase font-bold cursor-pointer"
-          >
-            Show all {subscribedMarketList.length} subscribed markets
-          </button>
+          {isRunning ? (
+            <button
+              type="button"
+              onClick={() => setSelectedMarkets([...ALL_MARKET_SYMBOLS])}
+              className="text-[11px] text-[#00ff9c] hover:underline uppercase font-bold cursor-pointer"
+            >
+              Enable all {subscribedMarketList.length} subscribed markets
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowSelectedOnly(false)}
+              className="text-[11px] text-[#00ff9c] hover:underline uppercase font-bold cursor-pointer"
+            >
+              Show all {subscribedMarketList.length} subscribed markets
+            </button>
+          )}
         </div>
       ) : subscribedMarketList.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 content-start">
@@ -266,8 +250,6 @@ export function MarketGrid() {
             <MarketCard
               key={market.symbol}
               market={market}
-              isAltCandle={isAltCandle}
-              candleSignals={signalsByMarket[market.symbol] || []}
               isEvenOdd={isEvenOdd}
               isDCirclesEvenOdd={isDCirclesEvenOdd}
               evenOddMode={evenOddMode}
@@ -291,8 +273,6 @@ export function MarketGrid() {
 
 interface MarketCardProps {
   market: MarketData;
-  isAltCandle: boolean;
-  candleSignals: AlternatingCandleSignal[];
   isEvenOdd: boolean;
   isDCirclesEvenOdd: boolean;
   evenOddMode: EvenOddMode;
@@ -306,8 +286,6 @@ interface MarketCardProps {
 
 const MarketCard: React.FC<MarketCardProps> = ({ 
   market, 
-  isAltCandle,
-  candleSignals,
   isEvenOdd,
   isDCirclesEvenOdd,
   evenOddMode,
@@ -321,23 +299,14 @@ const MarketCard: React.FC<MarketCardProps> = ({
   const history = market.streakHistory.slice(-20);
   while (history.length < 20) history.unshift(-1);
 
-  const bestCandleSignal =
-    candleSignals.length > 0
-      ? [...candleSignals].sort((a, b) => {
-          if (a.triggered !== b.triggered) return a.triggered ? -1 : 1;
-          if (b.currentStreak !== a.currentStreak) return b.currentStreak - a.currentStreak;
-          return b.maxHistoricalStreak - a.maxHistoricalStreak;
-        })[0]
-      : null;
-
   const evenStreak = market.evenStreak || 0;
   const oddStreak = market.oddStreak || 0;
   const activeParity: 'even' | 'odd' | null = evenStreak > 0 ? 'even' : oddStreak > 0 ? 'odd' : null;
   const activeParityStreak = activeParity === 'even' ? evenStreak : activeParity === 'odd' ? oddStreak : 0;
 
   const currentStreakValue = isEvenOdd ? activeParityStreak : market.streak;
-  const isCloseToTarget = !isDCirclesEvenOdd && !isAltCandle && currentStreakValue >= targetStreak - 1 && currentStreakValue < targetStreak;
-  const isTargetMet = !isDCirclesEvenOdd && !isAltCandle && currentStreakValue >= targetStreak;
+  const isCloseToTarget = !isDCirclesEvenOdd && currentStreakValue >= targetStreak - 1 && currentStreakValue < targetStreak;
+  const isTargetMet = !isDCirclesEvenOdd && currentStreakValue >= targetStreak;
   const inRecoveryThisSymbol = isWaitingForRecovery && lastLostSymbol === market.symbol;
 
   const mostDigits = market.dCirclesMostDigits || [];
@@ -367,15 +336,13 @@ const MarketCard: React.FC<MarketCardProps> = ({
     <div className={`bg-[#111114] border rounded-lg p-3.5 flex flex-col gap-2.5 transition-all ${
       inRecoveryThisSymbol 
         ? 'border-[#ff4b4b] ring-1 ring-[#ff4b4b]' 
-        : isAltCandle && isSelected && bestCandleSignal?.triggered
-          ? 'border-[#c084fc]/70'
-          : isDCirclesEvenOdd && isSelected && dCirclesDirection
-            ? (dCirclesDirection === 'EVEN' ? 'border-[#38bdf8]/70' : 'border-[#ffb000]/70')
-            : isTargetMet && isSelected
-              ? (isEvenOdd ? 'border-[#38bdf8]' : 'border-[#ff4b4b]')
-              : isCloseToTarget && isSelected
-                ? 'border-[#ffb000]/50' 
-                : 'border-[#27272a]'
+        : isDCirclesEvenOdd && isSelected && dCirclesDirection
+          ? (dCirclesDirection === 'EVEN' ? 'border-[#38bdf8]/70' : 'border-[#ffb000]/70')
+          : isTargetMet && isSelected
+            ? (isEvenOdd ? 'border-[#38bdf8]' : 'border-[#ff4b4b]')
+            : isCloseToTarget && isSelected
+              ? 'border-[#ffb000]/50' 
+              : 'border-[#27272a]'
     } ${!isSelected ? 'opacity-65 hover:opacity-90' : ''}`}>
       
       {/* Header */}
@@ -427,55 +394,7 @@ const MarketCard: React.FC<MarketCardProps> = ({
       </div>
 
       {/* Strategy Indicator */}
-      {isAltCandle ? (
-        <div className="space-y-2">
-          <div className="grid grid-cols-6 gap-1 font-mono text-[10px] tabular-nums">
-            {candleSignals.length === 0 ? (
-              <div className="col-span-6 text-[#71717a] py-1">Syncing OHLC candles...</div>
-            ) : (
-              candleSignals.slice(0, 6).map((sig) => (
-                <div
-                  key={sig.timeframe}
-                  title={sig.reason}
-                  className={`px-1 py-1 rounded border text-center ${
-                    sig.triggered
-                      ? 'bg-[#c084fc]/15 border-[#c084fc]/60 text-[#c084fc]'
-                      : sig.dojiBlocked && sig.isThresholdReached
-                        ? 'bg-[#ffb000]/15 border-[#ffb000]/50 text-[#ffb000]'
-                        : 'bg-white/5 border-[#27272a] text-[#a1a1aa]'
-                  }`}
-                >
-                  <div className="text-[9px] text-[#71717a]">{sig.timeframe}</div>
-                  <div className="font-bold">
-                    {sig.currentStreak}/
-                    {sig.thresholdUsed >= 2 ? sig.thresholdUsed : sig.maxHistoricalStreak || '—'}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-          {bestCandleSignal && (
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
-              <span className="text-[#a1a1aa] truncate">{bestCandleSignal.reason}</span>
-              <span
-                className={`font-bold shrink-0 ml-2 ${
-                  bestCandleSignal.triggered
-                    ? 'text-[#c084fc]'
-                    : bestCandleSignal.dojiBlocked
-                      ? 'text-[#ffb000]'
-                      : 'text-[#71717a]'
-                }`}
-              >
-                {bestCandleSignal.triggered
-                  ? `SIG ${bestCandleSignal.contractType === 'CALL' ? 'BUY' : 'SELL'}`
-                  : bestCandleSignal.dojiBlocked
-                    ? 'DOJI SKIP'
-                    : 'SCAN'}
-              </span>
-            </div>
-          )}
-        </div>
-      ) : isDCirclesEvenOdd ? (
+      {isDCirclesEvenOdd ? (
         <>
           <div className="grid grid-cols-10 gap-1">
             {history.map((digit, i) => {
