@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, AlertTriangle, Crosshair, Check } from 'lucide-react';
+import { RefreshCw, AlertTriangle, Crosshair, Check, Play, Square, SlidersHorizontal, CircleDot } from 'lucide-react';
 import {
   ALL_MARKET_SYMBOLS,
+  Settings,
   SYNTHETIC_MARKET_CATALOG,
   useStore,
 } from '../store/useStore';
@@ -59,18 +60,32 @@ const EMPTY_SNAPSHOT: CircleSnapshot = {
   lastUpdatedAt: null,
 };
 
-export function DigitCircles() {
+interface DigitCirclesProps {
+  onStartBot?: (overrideSettings?: Settings) => void;
+  onStopBot?: () => void;
+  isBotPending?: boolean;
+}
+
+export function DigitCircles({
+  onStartBot,
+  onStopBot,
+  isBotPending = false,
+}: DigitCirclesProps) {
   const selectedSymbol = useStore((state) => state.dCirclesSymbol);
   const setSelectedSymbol = useStore((state) => state.setDCirclesSymbol);
   const settings = useStore((state) => state.settings);
+  const setSettings = useStore((state) => state.setSettings);
   const setSelectedMarkets = useStore((state) => state.setSelectedMarkets);
   const setSubscribedMarkets = useStore((state) => state.setSubscribedMarkets);
+  const isRunning = useStore((state) => state.isRunning);
+  const markets = useStore((state) => state.markets);
 
   const [snapshot, setSnapshot] = useState<CircleSnapshot>(EMPTY_SNAPSHOT);
   const [status, setStatus] = useState<'loading' | 'streaming' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [focusedFeedback, setFocusedFeedback] = useState(false);
+  const [strategyFeedback, setStrategyFeedback] = useState(false);
 
   // Rolling 5,000-tick ring buffer kept in ref for O(1) live updates
   const engineRef = useRef<{
@@ -417,10 +432,62 @@ export function DigitCircles() {
     };
   }, [snapshot]);
 
+  const isDCirclesLoaded = settings.strategy === 'DCIRCLES_EVEN_ODD';
+  const activeStrategyLabel =
+    settings.strategy === 'DCIRCLES_EVEN_ODD'
+      ? 'D-Circles (5K Parity)'
+      : settings.strategy === 'EVEN_ODD'
+        ? 'Even / Odd (Streak)'
+        : 'Digit Over 1';
+
+  const currentSelectedList = Array.isArray(settings.selectedMarkets)
+    ? settings.selectedMarkets
+    : [...ALL_MARKET_SYMBOLS];
+
   const isOnlySelectedForBot =
-    Array.isArray(settings.selectedMarkets) &&
-    settings.selectedMarkets.length === 1 &&
-    settings.selectedMarkets[0] === selectedSymbol;
+    currentSelectedList.length === 1 && currentSelectedList[0] === selectedSymbol;
+
+  const isSymbolActiveInBot = currentSelectedList.includes(selectedSymbol);
+  const worker5kTickCount = markets[selectedSymbol]?.dCirclesTickCount ?? 0;
+
+  const buildDCirclesSettings = (focusOnlyCurrent: boolean): Settings => {
+    const latest = useStore.getState().settings;
+    const currentSub = Array.isArray(latest.subscribedMarkets)
+      ? latest.subscribedMarkets
+      : [...ALL_MARKET_SYMBOLS];
+    const nextSub = currentSub.includes(selectedSymbol)
+      ? currentSub
+      : ALL_MARKET_SYMBOLS.filter((s) => currentSub.includes(s) || s === selectedSymbol);
+
+    const existingSel = Array.isArray(latest.selectedMarkets)
+      ? latest.selectedMarkets
+      : [...ALL_MARKET_SYMBOLS];
+
+    const nextSel = focusOnlyCurrent
+      ? [selectedSymbol]
+      : existingSel.length === 0
+        ? [selectedSymbol]
+        : existingSel.includes(selectedSymbol)
+          ? existingSel
+          : [...existingSel, selectedSymbol];
+
+    return {
+      ...latest,
+      strategy: 'DCIRCLES_EVEN_ODD',
+      autoRotateTop3Over1: false,
+      subscribedMarkets: nextSub,
+      selectedMarkets: nextSel,
+    };
+  };
+
+  const handleLoadDCirclesStrategy = (focusOnlyCurrent = false) => {
+    const updated = buildDCirclesSettings(focusOnlyCurrent);
+    setSettings(updated);
+    window.dispatchEvent(new CustomEvent('bot_settings_changed', { detail: updated }));
+    setStrategyFeedback(true);
+    setTimeout(() => setStrategyFeedback(false), 2500);
+    return updated;
+  };
 
   const handleFocusBotOnMarket = () => {
     const currentSub = Array.isArray(settings.subscribedMarkets)
@@ -434,19 +501,40 @@ export function DigitCircles() {
     setTimeout(() => setFocusedFeedback(false), 2500);
   };
 
+  const handleTradeAction = () => {
+    if (isBotPending) return;
+    if (isRunning) {
+      onStopBot?.();
+      return;
+    }
+
+    if (isDCirclesLoaded) {
+      if (currentSelectedList.length === 0) {
+        const updated = handleLoadDCirclesStrategy(true);
+        onStartBot?.(updated);
+      } else {
+        onStartBot?.();
+      }
+      return;
+    }
+
+    const updated = handleLoadDCirclesStrategy(false);
+    onStartBot?.(updated);
+  };
+
   const radius = 44;
   const circumference = 2 * Math.PI * radius;
 
   return (
-    <div className="space-y-4 max-w-5xl mx-auto">
-      {/* Single-Market Selector & Live Stream Header */}
-      <div className="bg-[#111114] border border-[#27272a] rounded-lg p-4 space-y-4">
+    <div className="space-y-4 w-full">
+      {/* Single-Market Selector, Strategy Loader & Live Stream Header */}
+      <div className="bg-surface-container border border-outline rounded-xl p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-bold text-[#e4e4e7]">
+            <h1 className="text-[15px] font-semibold tracking-tight text-on-surface">
               Digit Circles
             </h1>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#a1a1aa] font-mono mt-0.5 tabular-nums">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant font-mono mt-0.5 tabular-nums">
               <span>{marketMeta.name}</span>
               <span aria-hidden="true">·</span>
               <span>
@@ -457,8 +545,8 @@ export function DigitCircles() {
               {status === 'streaming' && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1.5 text-[#00ff9c]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#00ff9c]" />
+                  <span className="inline-flex items-center gap-1.5 text-secondary">
+                    <span className="w-1.5 h-1.5 rounded-full bg-secondary" aria-hidden="true" />
                     Live
                   </span>
                 </>
@@ -474,7 +562,7 @@ export function DigitCircles() {
               id="dcircles-market-select"
               value={selectedSymbol}
               onChange={(e) => setSelectedSymbol(e.target.value)}
-              className="bg-[#18181b] border border-[#27272a] hover:border-[#3f3f46] rounded-md px-3 py-2 text-xs font-mono font-semibold text-[#e4e4e7] outline-none focus:border-[#00ff9c] cursor-pointer"
+              className="bg-surface-tile border border-outline hover:border-on-surface-variant/50 rounded-lg px-3 py-1.5 text-xs font-mono font-medium text-on-surface outline-none focus:border-primary cursor-pointer"
             >
               <optgroup label="Volatility Indices">
                 {SYNTHETIC_MARKET_CATALOG.filter((m) => m.group === 'volatility').map((m) => (
@@ -511,7 +599,7 @@ export function DigitCircles() {
               onClick={() => setReloadKey((k) => k + 1)}
               disabled={status === 'loading'}
               title="Re-fetch last 5,000 ticks"
-              className="px-3 py-2 rounded-md border border-[#27272a] bg-white/5 hover:border-[#3f3f46] text-[#e4e4e7] disabled:opacity-50 text-xs font-mono font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-outline bg-surface-tile hover:bg-surface-container-high text-on-surface disabled:opacity-50 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <RefreshCw size={12} className={status === 'loading' ? 'animate-spin' : ''} />
               <span>Refresh</span>
@@ -520,21 +608,120 @@ export function DigitCircles() {
             <button
               type="button"
               onClick={handleFocusBotOnMarket}
-              className={`px-3 py-2 rounded-md border text-xs font-mono font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 focusedFeedback || isOnlySelectedForBot
-                  ? 'bg-[#00ff9c]/15 border-[#00ff9c]/40 text-[#00ff9c]'
-                  : 'bg-[#00ff9c] border-[#00ff9c] text-[#09090b] hover:opacity-90'
+                  ? 'bg-primary-container border-primary/50 text-on-primary-container'
+                  : 'bg-surface-tile border-outline text-on-surface hover:bg-surface-container-high'
               }`}
             >
               {focusedFeedback || isOnlySelectedForBot ? (
                 <>
-                  <Check size={12} strokeWidth={3} />
-                  <span>{focusedFeedback ? 'Bot Focused' : 'Bot Trading Only This'}</span>
+                  <Check size={12} strokeWidth={2.5} />
+                  <span>{focusedFeedback ? `Focused ${selectedSymbol}` : `Trading Only ${selectedSymbol}`}</span>
                 </>
               ) : (
                 <>
                   <Crosshair size={12} />
-                  <span>Trade Only {selectedSymbol}</span>
+                  <span>Focus Only {selectedSymbol}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* D-Circles Strategy Execution Bar */}
+        <div className="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-on-surface-variant tabular-nums">
+            <span
+              className={`font-semibold ${
+                isDCirclesLoaded ? 'text-secondary' : 'text-tertiary'
+              }`}
+            >
+              {isDCirclesLoaded ? 'Strategy Loaded: D-Circles' : `Active Strategy: ${activeStrategyLabel}`}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {isOnlySelectedForBot
+                ? `Market: ${selectedSymbol}`
+                : isSymbolActiveInBot
+                  ? `Markets: ${currentSelectedList.length} selected (incl. ${selectedSymbol})`
+                  : `Markets: ${currentSelectedList.length} selected (${selectedSymbol} excluded)`}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Stake ${Number(settings.globalStake || 1).toFixed(2)} · TP +${Number(settings.takeProfit || 10).toFixed(0)} / SL -${Number(settings.stopLoss || 20).toFixed(0)}
+            </span>
+            {isDCirclesLoaded && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className={worker5kTickCount > 0 ? 'text-secondary' : 'text-on-surface-variant'}>
+                  {worker5kTickCount > 0
+                    ? `Engine Ready (${worker5kTickCount.toLocaleString()} ticks)`
+                    : 'Seeding worker 5K window...'}
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => document.getElementById('settings-open-btn')?.click()}
+              className="px-3 py-1.5 rounded-lg border border-outline bg-surface-tile hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <SlidersHorizontal size={12} />
+              <span>Stake & Risk</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleLoadDCirclesStrategy(false)}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                isDCirclesLoaded
+                  ? 'bg-secondary-container border-secondary/40 text-on-secondary-container'
+                  : 'bg-primary-container border-primary/40 text-on-primary-container hover:opacity-90'
+              }`}
+            >
+              {strategyFeedback || isDCirclesLoaded ? (
+                <>
+                  <Check size={12} strokeWidth={2.5} />
+                  <span>{strategyFeedback ? 'D-Circles Loaded' : 'D-Circles Loaded'}</span>
+                </>
+              ) : (
+                <>
+                  <CircleDot size={12} />
+                  <span>Load D-Circles Strategy</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={isBotPending}
+              onClick={handleTradeAction}
+              className={`px-3.5 py-1.5 rounded-lg border border-outline text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity duration-150 cursor-pointer ${
+                isBotPending
+                  ? 'opacity-50 cursor-not-allowed bg-surface-container-highest text-on-surface-variant'
+                  : isRunning
+                    ? 'bg-halt text-on-halt hover:opacity-90'
+                    : 'bg-secondary text-on-secondary hover:opacity-90'
+              }`}
+            >
+              {isRunning ? (
+                <>
+                  <Square size={11} fill="currentColor" />
+                  <span>{isBotPending ? 'Halting...' : 'Halt Trading'}</span>
+                </>
+              ) : (
+                <>
+                  <Play size={11} fill="currentColor" />
+                  <span>
+                    {isBotPending
+                      ? 'Starting...'
+                      : isDCirclesLoaded
+                        ? 'Start D-Circles Trade'
+                        : 'Load & Start Trade'}
+                  </span>
                 </>
               )}
             </button>
@@ -542,17 +729,17 @@ export function DigitCircles() {
         </div>
 
         {/* Live Quote & 5K Analytical Breakdown Strip */}
-        <div className="pt-3 border-t border-[#27272a] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 font-mono">
+        <div className="pt-3 border-t border-outline grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 font-mono">
           <div>
-            <div className="text-[11px] text-[#71717a]">Live Price</div>
-            <div className="text-sm sm:text-base font-bold text-[#e4e4e7] tabular-nums mt-0.5 flex items-baseline gap-2">
+            <div className="text-[11px] text-on-surface-variant">Live Price</div>
+            <div className="text-sm sm:text-base font-bold text-on-surface tabular-nums mt-0.5 flex items-baseline gap-2">
               <span>
                 {snapshot.latestPrice !== null
                   ? snapshot.latestPrice.toFixed(snapshot.pipSize)
                   : '---.----'}
               </span>
               {snapshot.latestDigit !== null && (
-                <span className="text-xs text-[#38bdf8]">
+                <span className="text-xs text-primary">
                   Digit {snapshot.latestDigit}
                 </span>
               )}
@@ -560,80 +747,80 @@ export function DigitCircles() {
           </div>
 
           <div>
-            <div className="text-[11px] text-[#71717a]">Most Appearing</div>
-            <div className="text-sm sm:text-base font-bold text-[#00ff9c] tabular-nums mt-0.5">
+            <div className="text-[11px] text-on-surface-variant">Most Appearing</div>
+            <div className="text-sm sm:text-base font-bold text-secondary tabular-nums mt-0.5">
               {stats.mostDigits.length > 0
                 ? `${stats.mostDigits.join(', ')} · ${stats.maxPct.toFixed(2)}%`
                 : '—'}
             </div>
             {stats.mostDigits.length > 0 && (
-              <div className="text-[11px] text-[#a1a1aa] tabular-nums">
+              <div className="text-[11px] text-on-surface-variant tabular-nums">
                 {stats.maxCount.toLocaleString()} hits
               </div>
             )}
           </div>
 
           <div>
-            <div className="text-[11px] text-[#71717a]">Least Appearing</div>
-            <div className="text-sm sm:text-base font-bold text-[#ff4b4b] tabular-nums mt-0.5">
+            <div className="text-[11px] text-on-surface-variant">Least Appearing</div>
+            <div className="text-sm sm:text-base font-bold text-error tabular-nums mt-0.5">
               {stats.leastDigits.length > 0
                 ? `${stats.leastDigits.join(', ')} · ${stats.minPct.toFixed(2)}%`
                 : '—'}
             </div>
             {stats.leastDigits.length > 0 && (
-              <div className="text-[11px] text-[#a1a1aa] tabular-nums">
+              <div className="text-[11px] text-on-surface-variant tabular-nums">
                 {stats.minCount.toLocaleString()} hits
               </div>
             )}
           </div>
 
           <div>
-            <div className="text-[11px] text-[#71717a]">D-Circles Entry</div>
+            <div className="text-[11px] text-on-surface-variant">D-Circles Entry</div>
             {stats.signal?.direction ? (
               <>
                 <div
                   className={`text-sm sm:text-base font-bold tabular-nums mt-0.5 ${
-                    stats.signal.direction === 'EVEN' ? 'text-[#38bdf8]' : 'text-[#ffb000]'
+                    stats.signal.direction === 'EVEN' ? 'text-primary' : 'text-tertiary'
                   }`}
                 >
                   Trade {stats.signal.direction}
                 </div>
-                <div className="text-[11px] text-[#a1a1aa] tabular-nums">
+                <div className="text-[11px] text-on-surface-variant tabular-nums">
                   Trigger: {stats.signal.triggerDigits.join(', ')}
                 </div>
               </>
             ) : (
               <>
-                <div className="text-sm sm:text-base font-bold text-[#71717a] mt-0.5">
+                <div className="text-sm sm:text-base font-bold text-on-surface-variant mt-0.5">
                   Wait
                 </div>
-                <div className="text-[11px] text-[#71717a]">Mixed parity</div>
+                <div className="text-[11px] text-on-surface-variant">Mixed parity</div>
               </>
             )}
           </div>
 
           <div>
-            <div className="text-[11px] text-[#71717a]">Even / Odd (5K)</div>
-            <div className="text-xs sm:text-sm font-bold text-[#e4e4e7] tabular-nums mt-1">
-              <span className="text-[#38bdf8]">{stats.evenPct.toFixed(1)}%</span>
-              <span className="text-[#52525b] mx-1">/</span>
-              <span className="text-[#ffb000]">{stats.oddPct.toFixed(1)}%</span>
+            <div className="text-[11px] text-on-surface-variant">Even / Odd (5K)</div>
+            <div className="text-xs sm:text-sm font-bold text-on-surface tabular-nums mt-1">
+              <span className="text-primary">{stats.evenPct.toFixed(1)}%</span>
+              <span className="text-on-surface-variant mx-1">/</span>
+              <span className="text-tertiary">{stats.oddPct.toFixed(1)}%</span>
             </div>
           </div>
 
           <div>
-            <div className="text-[11px] text-[#71717a]">Over 1 / 0–1 (5K)</div>
-            <div className="text-xs sm:text-sm font-bold text-[#e4e4e7] tabular-nums mt-1">
-              <span className="text-[#00ff9c]">{stats.over1Pct.toFixed(1)}%</span>
-              <span className="text-[#52525b] mx-1">/</span>
-              <span className="text-[#ff4b4b]">{stats.lowPct.toFixed(1)}%</span>
+            <div className="text-[11px] text-on-surface-variant">Over 1 / 0–1 (5K)</div>
+            <div className="text-xs sm:text-sm font-bold text-on-surface tabular-nums mt-1">
+              <span className="text-secondary">{stats.over1Pct.toFixed(1)}%</span>
+              <span className="text-on-surface-variant mx-1">/</span>
+              <span className="text-error">{stats.lowPct.toFixed(1)}%</span>
             </div>
           </div>
         </div>
       </div>
 
       {status === 'error' && errorMessage && (
-        <div className="flex items-center justify-between gap-3 bg-[#ff4b4b]/10 border border-[#ff4b4b]/30 text-[#ff4b4b] px-4 py-3 rounded-lg text-xs font-mono">
+        <div className="flex items-center justify-between gap-3 bg-error-container border border-error/30 text-on-error-container px-4 py-3 rounded-xl text-xs font-mono">
           <div className="flex items-center gap-2">
             <AlertTriangle size={14} className="shrink-0" />
             <span>{errorMessage}</span>
@@ -641,7 +828,7 @@ export function DigitCircles() {
           <button
             type="button"
             onClick={() => setReloadKey((k) => k + 1)}
-            className="px-3 py-1 rounded bg-[#ff4b4b]/20 hover:bg-[#ff4b4b]/30 font-bold cursor-pointer shrink-0"
+            className="px-3 py-1 rounded-lg bg-error/20 hover:bg-error/30 font-semibold cursor-pointer shrink-0 whitespace-nowrap"
           >
             Retry
           </button>
@@ -649,18 +836,18 @@ export function DigitCircles() {
       )}
 
       {/* 10 Digit Circles Grid (0 - 9) */}
-      <div className="bg-[#111114] border border-[#27272a] rounded-lg p-4 sm:p-5">
+      <div className="bg-surface-container border border-outline rounded-xl p-4 sm:p-5">
         {status === 'loading' && snapshot.totalTicks === 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4">
             {Array.from({ length: 10 }).map((_, d) => (
               <div
                 key={d}
-                className="flex flex-col items-center justify-center py-4 rounded-lg border border-[#27272a] bg-black/20 animate-pulse"
+                className="flex flex-col items-center justify-center py-4 rounded-xl border border-outline bg-surface-tile animate-pulse"
               >
-                <div className="w-24 h-24 rounded-full border-4 border-[#27272a] flex items-center justify-center font-mono text-xl font-bold text-[#52525b]">
+                <div className="w-24 h-24 rounded-full border-4 border-outline flex items-center justify-center font-mono text-xl font-bold text-on-surface-variant">
                   {d}
                 </div>
-                <div className="h-3 w-12 bg-[#27272a] rounded mt-2.5" />
+                <div className="h-3 w-12 bg-outline rounded mt-2.5" />
               </div>
             ))}
           </div>
@@ -678,37 +865,37 @@ export function DigitCircles() {
               const dashOffset = circumference * (1 - fillRatio);
 
               const ringStroke = isMost
-                ? '#00ff9c'
+                ? '#52B788'
                 : isLeast
-                  ? '#ff4b4b'
+                  ? '#E06C75'
                   : isLatest
-                    ? '#38bdf8'
-                    : '#71717a';
+                    ? '#5C9EAD'
+                    : '#7E8696';
 
               const cardBorder = isLatest
                 ? isMost
-                  ? 'border-[#00ff9c] ring-1 ring-[#38bdf8]/70 bg-[#00ff9c]/[0.06]'
+                  ? 'border-secondary ring-1 ring-primary/60 bg-secondary-container/40'
                   : isLeast
-                    ? 'border-[#ff4b4b] ring-1 ring-[#38bdf8]/70 bg-[#ff4b4b]/[0.06]'
-                    : 'border-[#38bdf8] bg-[#38bdf8]/[0.05]'
+                    ? 'border-error ring-1 ring-primary/60 bg-error-container/40'
+                    : 'border-primary bg-primary-container/40'
                 : isMost
-                  ? 'border-[#00ff9c]/60 bg-[#00ff9c]/[0.04]'
+                  ? 'border-secondary/60 bg-secondary-container/25'
                   : isLeast
-                    ? 'border-[#ff4b4b]/60 bg-[#ff4b4b]/[0.04]'
-                    : 'border-[#27272a] bg-black/20';
+                    ? 'border-error/60 bg-error-container/25'
+                    : 'border-outline bg-surface-tile';
 
               const digitColor = isMost
-                ? 'text-[#00ff9c]'
+                ? 'text-secondary'
                 : isLeast
-                  ? 'text-[#ff4b4b]'
+                  ? 'text-error'
                   : isLatest
-                    ? 'text-[#38bdf8]'
-                    : 'text-[#e4e4e7]';
+                    ? 'text-primary'
+                    : 'text-on-surface';
 
               return (
                 <div
                   key={digit}
-                  className={`relative flex flex-col items-center justify-center py-3.5 px-2 rounded-lg border transition-colors ${cardBorder}`}
+                  className={`relative flex flex-col items-center justify-center py-3.5 px-2 rounded-xl border transition-colors ${cardBorder}`}
                 >
                   <div className="relative w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center">
                     <svg
@@ -721,7 +908,7 @@ export function DigitCircles() {
                         cy="56"
                         r={radius}
                         fill="none"
-                        stroke="#27272a"
+                        stroke="#26292D"
                         strokeWidth="6"
                       />
                       <circle
@@ -749,19 +936,19 @@ export function DigitCircles() {
                   </div>
 
                   <div className="mt-2 text-center font-mono space-y-0.5">
-                    <div className="text-[11px] text-[#a1a1aa] tabular-nums">
+                    <div className="text-[11px] text-on-surface-variant tabular-nums">
                       {count.toLocaleString()} ticks
                     </div>
                     <div className="h-4 flex items-center justify-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                      {isMost && <span className="text-[#00ff9c]">Most</span>}
-                      {isLeast && <span className="text-[#ff4b4b]">Least</span>}
+                      {isMost && <span className="text-secondary">Most</span>}
+                      {isLeast && <span className="text-error">Least</span>}
                       {isLatest && (
-                        <span className="text-[#38bdf8]">
+                        <span className="text-primary">
                           {isMost || isLeast ? '· Live' : 'Live'}
                         </span>
                       )}
                       {!isMost && !isLeast && !isLatest && (
-                        <span className="text-[#52525b]">Avg 10%</span>
+                        <span className="text-on-surface-variant/70">Avg 10%</span>
                       )}
                     </div>
                   </div>
@@ -774,12 +961,12 @@ export function DigitCircles() {
 
       {/* Live Incoming Digit Sequence */}
       {snapshot.recentDigits.length > 0 && (
-        <div className="bg-[#111114] border border-[#27272a] rounded-lg p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <span className="font-semibold text-[#e4e4e7]">
+        <div className="bg-surface-container border border-outline rounded-xl p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <span className="font-semibold text-on-surface">
               Latest Incoming Digits ({selectedSymbol})
             </span>
-            <span className="text-[#71717a] tabular-nums">
+            <span className="text-on-surface-variant tabular-nums">
               Newest on left · Window {snapshot.totalTicks.toLocaleString()} ticks
             </span>
           </div>
@@ -793,14 +980,14 @@ export function DigitCircles() {
               return (
                 <div
                   key={`${snapshot.tickSeq}-${idx}`}
-                  className={`w-7 h-7 rounded border flex items-center justify-center text-xs font-bold tabular-nums ${
+                  className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-bold tabular-nums ${
                     isNewest
-                      ? 'border-[#38bdf8] bg-[#38bdf8]/15 text-[#38bdf8]'
+                      ? 'border-primary bg-primary-container text-on-primary-container'
                       : isMost
-                        ? 'border-[#00ff9c]/40 bg-[#00ff9c]/10 text-[#00ff9c]'
+                        ? 'border-secondary/40 bg-secondary-container text-on-secondary-container'
                         : isLeast
-                          ? 'border-[#ff4b4b]/40 bg-[#ff4b4b]/10 text-[#ff4b4b]'
-                          : 'border-[#27272a] bg-black/30 text-[#a1a1aa]'
+                          ? 'border-error/40 bg-error-container text-on-error-container'
+                          : 'border-outline bg-surface-tile text-on-surface-variant'
                   }`}
                 >
                   {d}

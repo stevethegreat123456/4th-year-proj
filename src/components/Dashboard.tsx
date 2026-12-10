@@ -311,6 +311,7 @@ export function Dashboard() {
         exitTick: t.exitTick,
         entryDigit: t.entryDigit,
         exitDigit: t.exitDigit,
+        contractType: t.contractType,
       }));
       useStore.getState().setTradeLog(mapped);
     });
@@ -348,6 +349,47 @@ export function Dashboard() {
   }, [alertBanner]);
 
   const connectionStatus = useStore((state) => state.connectionStatus);
+
+  const handleStartBot = (overrideSettings?: typeof settings) => {
+    if (isPending) return;
+    const effectiveSettings = overrideSettings ?? useStore.getState().settings;
+    if (!effectiveSettings.apiToken) {
+      setAlertBanner({
+        type: 'warning',
+        message: 'Log in with your Deriv account or paste an API token to start trading.',
+      });
+      window.dispatchEvent(new CustomEvent('open_deriv_login_modal'));
+      return;
+    }
+    setIsPending(true);
+    setAlertBanner(null);
+    const currentSessionPnL = useStore.getState().sessionPnL;
+    workerRef.current?.postMessage({
+      type: 'START',
+      settings: effectiveSettings,
+      sessionPnL: currentSessionPnL,
+    });
+    socketRef.current?.emit('worker_command', {
+      type: 'START',
+      settings: sanitizeSettingsForServer(effectiveSettings),
+      sessionPnL: currentSessionPnL,
+    });
+  };
+
+  const handleStopBot = () => {
+    if (isPending) return;
+    setIsPending(true);
+    workerRef.current?.postMessage({ type: 'STOP' });
+    socketRef.current?.emit('worker_command', { type: 'STOP' });
+  };
+
+  const handleToggleBot = () => {
+    if (isRunning) {
+      handleStopBot();
+    } else {
+      handleStartBot();
+    }
+  };
 
   return (
     <div className="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden bg-surface text-on-surface font-sans antialiased">
@@ -432,36 +474,7 @@ export function Dashboard() {
           <button
             type="button"
             disabled={isPending}
-            onClick={() => {
-              if (isPending) return;
-              setIsPending(true);
-              const nextState = !isRunning;
-              if (nextState) {
-                if (!settings.apiToken) {
-                  setIsPending(false);
-                  setAlertBanner({
-                    type: 'warning',
-                    message: 'Log in with your Deriv account or paste an API token to start trading.',
-                  });
-                  window.dispatchEvent(new CustomEvent('open_deriv_login_modal'));
-                  return;
-                }
-                setAlertBanner(null);
-                workerRef.current?.postMessage({
-                  type: 'START',
-                  settings,
-                  sessionPnL: useStore.getState().sessionPnL,
-                });
-                socketRef.current?.emit('worker_command', {
-                  type: 'START',
-                  settings: sanitizeSettingsForServer(settings),
-                  sessionPnL: useStore.getState().sessionPnL,
-                });
-              } else {
-                workerRef.current?.postMessage({ type: 'STOP' });
-                socketRef.current?.emit('worker_command', { type: 'STOP' });
-              }
-            }}
+            onClick={handleToggleBot}
             className={`inline-flex items-center justify-center px-4 py-1.5 rounded-lg border border-outline text-[13px] font-semibold whitespace-nowrap transition-opacity duration-150 cursor-pointer ${
               isPending
                 ? 'opacity-50 cursor-not-allowed bg-surface-container-highest text-on-surface-variant'
@@ -559,7 +572,14 @@ export function Dashboard() {
           {/* Main Monitor Area */}
           <main className="p-4 sm:p-5 flex flex-col gap-4 min-w-0 lg:overflow-y-auto">
             {activeView === 'dcircles' ? (
-              <DigitCircles />
+              <>
+                <DigitCircles
+                  onStartBot={handleStartBot}
+                  onStopBot={handleStopBot}
+                  isBotPending={isPending}
+                />
+                <TradeLog />
+              </>
             ) : (
               <>
                 <MarketGrid />
