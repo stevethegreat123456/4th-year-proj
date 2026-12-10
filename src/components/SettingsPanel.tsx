@@ -67,11 +67,13 @@ export function SettingsPanel() {
     <>
       <button 
         id="settings-open-btn"
+        type="button"
         onClick={() => setIsOpen(true)} 
-        className="p-2 text-[#a1a1aa] hover:text-[#e4e4e7] transition-colors rounded hover:bg-white/5"
+        className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface-container border border-outline text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 cursor-pointer shrink-0"
         title="Settings & Strategy"
+        aria-label="Settings & Strategy"
       >
-        <SettingsIcon size={20} />
+        <SettingsIcon size={15} />
       </button>
 
       {isOpen && (
@@ -322,20 +324,32 @@ export function SettingsPanel() {
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-[#27272a] flex justify-end gap-2">
-                <button 
-                  type="button" 
-                  onClick={() => setIsOpen(false)}
-                  className="px-4 py-2 text-[#a1a1aa] hover:text-[#e4e4e7] uppercase tracking-wider text-[11px] rounded"
+              <div className="pt-3 border-t border-[#27272a] flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    window.dispatchEvent(new CustomEvent('open_community_modal', { detail: { edit: true } }));
+                  }}
+                  className="text-[11px] text-[#7E8696] hover:text-[#E2E8F0] underline underline-offset-4 cursor-pointer"
                 >
-                  Cancel
+                  Edit WhatsApp / Telegram Links
                 </button>
-                <button 
-                  type="submit" 
-                  className="bg-[#00ff9c] text-[#09090b] px-6 py-2 font-bold uppercase tracking-wider rounded transition-colors hover:opacity-90 text-[12px]"
-                >
-                  Save & Apply
-                </button>
+                <div className="flex items-center gap-2">
+                  <button 
+                    type="button" 
+                    onClick={() => setIsOpen(false)}
+                    className="px-4 py-2 text-[#a1a1aa] hover:text-[#e4e4e7] uppercase tracking-wider text-[11px] rounded cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    type="submit" 
+                    className="bg-[#52B788] text-[#002113] px-6 py-2 font-bold uppercase tracking-wider rounded-lg transition-opacity hover:opacity-90 text-[12px] cursor-pointer"
+                  >
+                    Save & Apply
+                  </button>
+                </div>
               </div>
             </form>
           </div>

@@ -30,6 +30,7 @@ export interface MarketData {
   symbol: string;
   name: string;
   currentPrice: number;
+  pipSize?: number;
   currentDigit: number;
   streak: number;
   evenStreak: number;
@@ -159,6 +160,7 @@ interface AppState {
   setIsWaitingForRecovery: (isWaiting: boolean) => void;
   currentStake: number;
   setCurrentStake: (stake: number) => void;
+  sessionStartedAt: number;
 }
 
 // Hydrate stored accounts, auth_info, and active account from localStorage
@@ -673,13 +675,22 @@ export const useStore = create<AppState>()((set) => ({
     }),
   pastSessions: [],
   saveAndResetSession: () => set((state) => {
+    const now = Date.now();
     if (state.tradeLog.length === 0) {
-      return { sessionPnL: 0, wins: 0, losses: 0, maxConsecutiveLosses: 0, currentConsecutiveLosses: 0, digitDistribution: Array(10).fill(0) };
+      return {
+        sessionPnL: 0,
+        wins: 0,
+        losses: 0,
+        maxConsecutiveLosses: 0,
+        currentConsecutiveLosses: 0,
+        digitDistribution: Array(10).fill(0),
+        sessionStartedAt: now,
+      };
     }
     
     const newSession: TradingSession = {
-      id: Date.now().toString(),
-      timestamp: Date.now(),
+      id: now.toString(),
+      timestamp: now,
       pnl: state.sessionPnL,
       wins: state.wins,
       losses: state.losses,
@@ -694,7 +705,8 @@ export const useStore = create<AppState>()((set) => ({
       maxConsecutiveLosses: 0,
       currentConsecutiveLosses: 0,
       tradeLog: [], 
-      digitDistribution: Array(10).fill(0) 
+      digitDistribution: Array(10).fill(0),
+      sessionStartedAt: now,
     };
   }),
   deleteSession: (id) => set((state) => ({ pastSessions: state.pastSessions.filter(s => s.id !== id) })),
@@ -704,4 +716,5 @@ export const useStore = create<AppState>()((set) => ({
   setIsWaitingForRecovery: (isWaiting) => set({ isWaitingForRecovery: isWaiting }),
   currentStake: 1,
   setCurrentStake: (stake) => set({ currentStake: stake }),
+  sessionStartedAt: Date.now(),
 }));

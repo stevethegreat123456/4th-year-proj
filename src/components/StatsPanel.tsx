@@ -1,150 +1,130 @@
-import React from 'react';
-import { ExternalLink } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { useStore } from '../store/useStore';
-import { TelegramIcon, WhatsAppIcon, sanitizeCommunityUrl } from './CommunityPanel';
+
+function formatElapsed(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return [hrs, mins, secs].map((n) => String(n).padStart(2, '0')).join(':');
+}
 
 export function StatsPanel() {
-  const sessionPnL = useStore(state => state.sessionPnL);
-  const wins = useStore(state => state.wins);
-  const losses = useStore(state => state.losses);
-  const saveAndResetSession = useStore(state => state.saveAndResetSession);
-  const takeProfit = useStore(state => state.settings.takeProfit);
-  const stopLoss = useStore(state => state.settings.stopLoss);
-  const baseStake = useStore(state => state.settings.globalStake);
-  const currentStake = useStore(state => state.currentStake);
-  const whatsappUrl = sanitizeCommunityUrl(useStore(state => state.settings.whatsappCommunityUrl));
-  const telegramUrl = sanitizeCommunityUrl(useStore(state => state.settings.telegramCommunityUrl));
+  const sessionPnL = useStore((state) => state.sessionPnL);
+  const wins = useStore((state) => state.wins);
+  const losses = useStore((state) => state.losses);
+  const saveAndResetSession = useStore((state) => state.saveAndResetSession);
+  const takeProfit = useStore((state) => state.settings.takeProfit);
+  const stopLoss = useStore((state) => state.settings.stopLoss);
+  const baseStake = useStore((state) => state.settings.globalStake) || 1;
+  const currentStake = useStore((state) => state.currentStake);
+  const sessionStartedAt = useStore((state) => state.sessionStartedAt);
+
+  const [elapsedLabel, setElapsedLabel] = useState(() => formatElapsed(Date.now() - sessionStartedAt));
+
+  useEffect(() => {
+    setElapsedLabel(formatElapsed(Date.now() - sessionStartedAt));
+    const timer = setInterval(() => {
+      setElapsedLabel(formatElapsed(Date.now() - sessionStartedAt));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [sessionStartedAt]);
 
   const totalTrades = wins + losses;
   const winRate = totalTrades === 0 ? 0 : (wins / totalTrades) * 100;
   const isInRecovery = currentStake > baseStake + 0.001;
-
-  const openCommunityModal = (edit = false) => {
-    window.dispatchEvent(new CustomEvent('open_community_modal', { detail: { edit } }));
-  };
+  const multiplier = baseStake > 0 ? currentStake / baseStake : 1;
 
   return (
-    <div className="flex flex-col gap-4 h-full">
-      <div className="text-[10px] uppercase text-[#a1a1aa] font-semibold tracking-wider">Session</div>
-      
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-3">
-        <div className="bg-black/20 p-3 rounded-md border border-[#27272a]">
-          <div className="text-[10px] uppercase text-[#a1a1aa] font-semibold tracking-wider">PnL</div>
-          <div className={`mt-1 font-mono text-[18px] font-bold tabular-nums ${sessionPnL >= 0 ? 'text-[#00ff9c]' : 'text-[#ff4b4b]'}`}>
-            {sessionPnL >= 0 ? '+' : ''}${sessionPnL.toFixed(2)}
-          </div>
-        </div>
-        <div className="bg-black/20 p-3 rounded-md border border-[#27272a]">
-          <div className="text-[10px] uppercase text-[#a1a1aa] font-semibold tracking-wider">Win Rate</div>
-          <div className="mt-1 font-mono text-[18px] font-bold text-[#e4e4e7] tabular-nums">{winRate.toFixed(1)}%</div>
-        </div>
-        <div className="bg-black/20 p-3 rounded-md border border-[#27272a]">
-          <div className="text-[10px] uppercase text-[#a1a1aa] font-semibold tracking-wider">W / L</div>
-          <div className="mt-1 font-mono text-[16px] font-bold text-[#e4e4e7] tabular-nums">
-            <span className="text-[#00ff9c]">{wins}</span> / <span className="text-[#ff4b4b]">{losses}</span>
-          </div>
-        </div>
-        <div className="bg-black/20 p-3 rounded-md border border-[#27272a]">
-          <div className="text-[10px] uppercase text-[#a1a1aa] font-semibold tracking-wider">TP / SL</div>
-          <div className="mt-1 font-mono text-[12px] font-bold tabular-nums">
-            <span className="text-[#00ff9c]">+${takeProfit}</span>{' '}
-            <span className="text-[#52525b]">/</span>{' '}
-            <span className="text-[#ff4b4b]">-${stopLoss}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Live Next Stake Indicator */}
-      <div className={`p-3 rounded-md border flex items-center justify-between font-mono ${
-        isInRecovery
-          ? 'bg-[#ffb000]/10 border-[#ffb000]/40'
-          : 'bg-black/20 border-[#27272a]'
-      }`}>
-        <div>
-          <div className="text-[10px] uppercase text-[#a1a1aa] font-semibold tracking-wider">
-            Next Stake
-          </div>
-          {isInRecovery && (
-            <div className="text-[10px] font-bold text-[#ffb000] uppercase mt-0.5">
-              Recovery Active
-            </div>
-          )}
-        </div>
-        <div className={`text-[18px] font-bold tabular-nums ${
-          isInRecovery ? 'text-[#ffb000]' : 'text-[#00ff9c]'
-        }`}>
-          ${currentStake.toFixed(2)}
-        </div>
-      </div>
-
-      {/* Communities */}
-      <div className="pt-3 border-t border-[#27272a] space-y-2">
+    <>
+      <div className="flex flex-col gap-4">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-[#a1a1aa]">Join Community</span>
-          <button
-            type="button"
-            onClick={() => openCommunityModal(true)}
-            className="text-[11px] text-[#71717a] hover:text-[#e4e4e7] underline underline-offset-2 cursor-pointer"
+          <h2 className="text-[15px] font-semibold tracking-tight text-on-surface">
+            Session Telemetry
+          </h2>
+          <span className="font-mono text-xs text-on-surface-variant tabular-nums">
+            {elapsedLabel}
+          </span>
+        </div>
+
+        {/* 2x2 Bento Stat Grid (borderless #181B20 cards on #111317) */}
+        <div className="grid grid-cols-2 gap-3">
+          <article className="bg-surface-container rounded-xl p-4 flex flex-col gap-1">
+            <h3 className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+              PNL
+            </h3>
+            <p
+              className={`font-mono text-[15px] font-semibold tabular-nums ${
+                sessionPnL >= 0 ? 'text-secondary' : 'text-error'
+              }`}
+            >
+              {sessionPnL >= 0 ? '+' : '-'}${Math.abs(sessionPnL).toFixed(2)}
+            </p>
+          </article>
+
+          <article className="bg-surface-container rounded-xl p-4 flex flex-col gap-1">
+            <h3 className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+              WIN RATE
+            </h3>
+            <p className="font-mono text-[15px] font-semibold text-on-surface tabular-nums">
+              {winRate.toFixed(1)}%
+            </p>
+          </article>
+
+          <article className="bg-surface-container rounded-xl p-4 flex flex-col gap-1">
+            <h3 className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+              W / L
+            </h3>
+            <p className="font-mono text-[15px] font-semibold text-on-surface tabular-nums">
+              {wins} / {losses}
+            </p>
+          </article>
+
+          <article className="bg-surface-container rounded-xl p-4 flex flex-col gap-1">
+            <h3 className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+              TP / SL
+            </h3>
+            <p className="font-mono text-[15px] font-semibold text-on-surface-variant tabular-nums">
+              ${takeProfit} / ${stopLoss}
+            </p>
+          </article>
+        </div>
+
+        {/* Next Stake Highlight Card */}
+        <article className="bg-gradient-to-b from-surface-gradient-top to-surface-container border border-outline rounded-xl p-4 flex flex-col gap-1">
+          <header className="flex items-center justify-between">
+            <h3 className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+              NEXT STAKE
+            </h3>
+            <span className="font-mono text-xs text-on-surface-variant tabular-nums">
+              {multiplier.toFixed(1)}×
+            </span>
+          </header>
+          <p
+            className={`font-mono text-[26px] leading-[32px] tracking-[-0.02em] font-semibold tabular-nums ${
+              isInRecovery ? 'text-tertiary' : 'text-primary'
+            }`}
           >
-            {whatsappUrl || telegramUrl ? 'Edit Links' : 'Set Links'}
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          {whatsappUrl ? (
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#25D366]/35 bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#25D366] text-xs font-semibold whitespace-nowrap transition-colors"
-            >
-              <WhatsAppIcon size={14} />
-              <span>WhatsApp</span>
-              <ExternalLink size={11} />
-            </a>
-          ) : (
-            <button
-              type="button"
-              onClick={() => openCommunityModal(true)}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#27272a] bg-black/20 hover:border-[#25D366]/50 text-[#e4e4e7] hover:text-[#25D366] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
-            >
-              <WhatsAppIcon size={14} />
-              <span>WhatsApp</span>
-            </button>
-          )}
-
-          {telegramUrl ? (
-            <a
-              href={telegramUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#38bdf8]/35 bg-[#38bdf8]/10 hover:bg-[#38bdf8]/20 text-[#38bdf8] text-xs font-semibold whitespace-nowrap transition-colors"
-            >
-              <TelegramIcon size={14} />
-              <span>Telegram</span>
-              <ExternalLink size={11} />
-            </a>
-          ) : (
-            <button
-              type="button"
-              onClick={() => openCommunityModal(true)}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-[#27272a] bg-black/20 hover:border-[#38bdf8]/50 text-[#e4e4e7] hover:text-[#38bdf8] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
-            >
-              <TelegramIcon size={14} />
-              <span>Telegram</span>
-            </button>
-          )}
-        </div>
+            ${currentStake.toFixed(2)}
+          </p>
+          <p className="text-xs text-on-surface-variant">
+            {isInRecovery
+              ? 'Recovery active • Yield-adjusted stake'
+              : 'Base stake active • Recovery ready'}
+          </p>
+        </article>
       </div>
 
-      <button 
-        type="button"
-        onClick={saveAndResetSession}
-        className="w-full mt-auto py-2 text-[10px] font-mono uppercase tracking-widest text-[#a1a1aa] border border-[#27272a] rounded bg-black/20 hover:bg-[#27272a] hover:text-[#e4e4e7] transition-colors cursor-pointer"
-      >
-        Reset Session
-      </button>
-    </div>
+      {/* De-cluttered Footer: Reset Session Ghost Button */}
+      <div className="pt-4 border-t border-outline">
+        <button
+          type="button"
+          onClick={saveAndResetSession}
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-transparent text-on-surface-variant border border-outline hover:bg-surface-container-high hover:text-error text-[13px] font-medium transition-colors duration-150 cursor-pointer"
+        >
+          RESET SESSION
+        </button>
+      </div>
+    </>
   );
 }
-

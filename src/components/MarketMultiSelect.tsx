@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { ChevronDown, Check, Search, Radio, X } from 'lucide-react';
+import { CandlestickChart, ChevronDown, Check, Search, X } from 'lucide-react';
 import { useStore, SYNTHETIC_MARKET_CATALOG, ALL_MARKET_SYMBOLS } from '../store/useStore';
 
 type MarketGroup = 'volatility' | '1s' | 'jump' | 'daily';
@@ -77,47 +77,29 @@ export function MarketMultiSelect() {
     }
   };
 
-  const getSummaryLabel = () => {
-    if (subscribedMarkets.length === 0) return 'None Selected';
-    if (subscribedMarkets.length === ALL_MARKET_SYMBOLS.length) return `All ${ALL_MARKET_SYMBOLS.length} Indices`;
-    if (subscribedMarkets.length <= 2) {
-      return subscribedMarkets.join(', ');
-    }
-    return `${subscribedMarkets.slice(0, 2).join(', ')} +${subscribedMarkets.length - 2}`;
+  const getSummaryCount = () => {
+    if (subscribedMarkets.length === ALL_MARKET_SYMBOLS.length) return '';
+    return ` (${subscribedMarkets.length})`;
   };
 
   return (
-    <div ref={containerRef} className="relative font-mono">
+    <div ref={containerRef} className="relative">
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs transition-colors ${
+        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[13px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
           isOpen
-            ? 'bg-[#18181b] border-[#00ff9c] text-[#e4e4e7]'
-            : 'bg-[#111114] border-[#27272a] hover:border-[#3f3f46] text-[#e4e4e7]'
+            ? 'bg-surface-container-high border-primary/60 text-on-surface'
+            : 'bg-surface-container border-outline hover:bg-surface-container-high text-on-surface'
         }`}
       >
-        <Radio
-          size={13}
-          className={subscribedMarkets.length > 0 ? 'text-[#00ff9c]' : 'text-[#71717a]'}
-        />
-        <span className="text-[#a1a1aa] uppercase tracking-wider text-[10px] hidden sm:inline">
-          Tick Stream:
-        </span>
-        <span
-          className={`font-bold text-[11px] px-1.5 py-0.5 rounded ${
-            subscribedMarkets.length > 0
-              ? 'bg-[#00ff9c]/10 text-[#00ff9c]'
-              : 'bg-[#ffb000]/10 text-[#ffb000]'
-          }`}
-        >
-          {getSummaryLabel()}
-        </span>
+        <CandlestickChart size={15} className="text-on-surface-variant shrink-0" />
+        <span className="uppercase tracking-tight">TICK STREAM{getSummaryCount()}</span>
         <ChevronDown
-          size={14}
-          className={`text-[#a1a1aa] transition-transform duration-150 ${isOpen ? 'rotate-180 text-[#00ff9c]' : ''}`}
+          size={15}
+          className={`text-on-surface-variant transition-transform duration-150 shrink-0 ${isOpen ? 'rotate-180 text-on-surface' : ''}`}
         />
       </button>
 
@@ -125,15 +107,15 @@ export function MarketMultiSelect() {
         <div
           role="listbox"
           aria-multiselectable="true"
-          className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-[310px] sm:w-[360px] bg-[#111114] border border-[#27272a] rounded-xl shadow-2xl z-50 overflow-hidden"
+          className="absolute left-0 mt-1.5 w-[310px] sm:w-[360px] bg-surface-container border border-outline rounded-xl shadow-2xl z-50 overflow-hidden font-mono"
         >
           {/* Header & Search */}
-          <div className="p-2.5 border-b border-[#27272a] space-y-2 bg-[#09090b]/60">
+          <div className="p-3 border-b border-outline space-y-2 bg-surface">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#00ff9c]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-secondary">
                 Subscribe to Tick Streams
               </span>
-              <span className="text-[10px] text-[#71717a]">
+              <span className="text-[10px] text-on-surface-variant tabular-nums">
                 {subscribedMarkets.length}/{ALL_MARKET_SYMBOLS.length} active
               </span>
             </div>

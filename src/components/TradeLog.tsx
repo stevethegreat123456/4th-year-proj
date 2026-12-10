@@ -1,51 +1,130 @@
 import React from 'react';
-import { useStore } from '../store/useStore';
+import { SYNTHETIC_MARKET_CATALOG, useStore } from '../store/useStore';
+
+function formatContractLabel(contractType?: string): string {
+  if (!contractType) return 'DIGIT OVER 1';
+  if (contractType === 'DIGITOVER') return 'DIGIT OVER 1';
+  if (contractType === 'DIGITEVEN') return 'DIGIT EVEN';
+  if (contractType === 'DIGITODD') return 'DIGIT ODD';
+  return contractType;
+}
+
+function getMarketDisplayName(symbol: string): string {
+  const found = SYNTHETIC_MARKET_CATALOG.find((m) => m.symbol === symbol);
+  return found ? found.name : symbol;
+}
 
 export function TradeLog() {
   const tradeLog = useStore((state) => state.tradeLog);
+  const settledCount = tradeLog.filter((t) => t.result !== 'pending').length;
 
   return (
-    <div className="h-full bg-black border-t border-[#27272a] px-4 py-2.5 font-mono text-[11px] overflow-y-auto">
-      {tradeLog.length === 0 ? (
-        <div className="text-[#71717a] h-full flex items-center justify-center">
-          Awaiting signal...
+    <section aria-label="Recent Executions" className="flex-1 flex flex-col min-h-[240px]">
+      <div className="bg-surface-container border border-outline rounded-xl overflow-hidden flex-1 flex flex-col">
+        <div className="px-4 py-3 border-b border-outline flex items-center justify-between gap-4 shrink-0">
+          <h2 className="text-[15px] font-semibold tracking-tight text-on-surface">
+            Recent Executions
+          </h2>
+          <span className="text-xs text-on-surface-variant tabular-nums">
+            {tradeLog.length === 0
+              ? 'Awaiting executions'
+              : `Last ${settledCount} settled contract${settledCount === 1 ? '' : 's'}`}
+          </span>
         </div>
-      ) : (
-        <div className="space-y-1">
-          {tradeLog.map((trade) => {
-            const timeStr = new Date(trade.timestamp).toTimeString().slice(0, 8);
-            const isWin = trade.result === 'won';
-            const isLoss = trade.result === 'lost';
 
-            return (
-              <div
-                key={trade.id}
-                className="flex items-center justify-between gap-3 py-0.5 border-b border-[#27272a]/30 last:border-b-0 tabular-nums"
-              >
-                <div className="flex items-center gap-2.5 min-w-0 truncate">
-                  <span className="text-[#71717a] shrink-0">{timeStr}</span>
-                  <span className="font-bold text-[#e4e4e7] shrink-0">{trade.market}</span>
-                  <span className="text-[#a1a1aa] shrink-0">
-                    {trade.contractType || 'DIGITOVER'}
-                  </span>
-                  <span className="text-[#a1a1aa] shrink-0">${trade.buyPrice.toFixed(2)}</span>
-                </div>
-                <span
-                  className={`font-bold shrink-0 ${
-                    isWin ? 'text-[#00ff9c]' : isLoss ? 'text-[#ff4b4b]' : 'text-[#a1a1aa]'
-                  }`}
-                >
-                  {trade.result === 'pending'
-                    ? 'PENDING'
-                    : isWin
-                      ? `+$${trade.pnl.toFixed(2)}`
-                      : `-$${Math.abs(trade.pnl || trade.buyPrice).toFixed(2)}`}
-                </span>
-              </div>
-            );
-          })}
+        <div className="overflow-x-auto flex-1">
+          {tradeLog.length === 0 ? (
+            <div className="h-full min-h-[160px] flex items-center justify-center text-xs font-mono text-on-surface-variant">
+              Awaiting signal...
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-outline">
+                  <th scope="col" className="px-4 py-3">
+                    <span className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+                      TIME
+                    </span>
+                  </th>
+                  <th scope="col" className="px-4 py-3">
+                    <span className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+                      MARKET
+                    </span>
+                  </th>
+                  <th scope="col" className="px-4 py-3">
+                    <span className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+                      CONTRACT
+                    </span>
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-right">
+                    <span className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+                      STAKE
+                    </span>
+                  </th>
+                  <th scope="col" className="px-4 py-3 text-right">
+                    <span className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant uppercase">
+                      RESULT
+                    </span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline">
+                {tradeLog.slice(0, 50).map((trade) => {
+                  const timeStr = new Date(trade.timestamp).toTimeString().slice(0, 8);
+                  const isWin = trade.result === 'won';
+                  const isLoss = trade.result === 'lost';
+                  const displayName = getMarketDisplayName(trade.market);
+
+                  return (
+                    <tr
+                      key={trade.id}
+                      className="hover:bg-surface-container-high transition-colors duration-150"
+                    >
+                      <td className="px-4 py-3">
+                        <span className="font-mono text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
+                          {timeStr}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="text-xs text-on-surface whitespace-nowrap">
+                          {displayName}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="text-[11px] font-medium tracking-[0.04em] text-on-surface-variant whitespace-nowrap">
+                          {formatContractLabel(trade.contractType)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span className="font-mono text-xs text-on-surface tabular-nums whitespace-nowrap">
+                          ${trade.buyPrice.toFixed(2)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full font-mono text-xs tabular-nums whitespace-nowrap ${
+                            isWin
+                              ? 'bg-secondary-container text-on-secondary-container'
+                              : isLoss
+                                ? 'bg-error-container text-on-error-container'
+                                : 'bg-surface-tile text-on-surface-variant'
+                          }`}
+                        >
+                          {trade.result === 'pending'
+                            ? 'PENDING'
+                            : isWin
+                              ? `+$${trade.pnl.toFixed(2)}`
+                              : `-$${Math.abs(trade.pnl || trade.buyPrice).toFixed(2)}`}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }

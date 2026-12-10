@@ -481,25 +481,27 @@ export function DerivAuth() {
       {auth.isLoggedIn && currentAccount ? (
         <div className="relative">
           <button
+            type="button"
             onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-            className={`flex items-center gap-2 px-2.5 py-1 sm:py-1.5 rounded border transition-all text-left font-mono text-[11px] sm:text-xs cursor-pointer ${
-              isVirtual
-                ? 'bg-[#ffb000]/10 border-[#ffb000]/30 hover:border-[#ffb000]/60 text-[#ffb000]'
-                : 'bg-[#00ff9c]/10 border-[#00ff9c]/30 hover:border-[#00ff9c]/60 text-[#00ff9c]'
-            }`}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container border border-outline hover:bg-surface-container-high transition-colors duration-150 cursor-pointer"
           >
-            <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
-              isVirtual ? 'bg-[#ffb000]/20 text-[#ffb000]' : 'bg-[#00ff9c]/20 text-[#00ff9c]'
-            }`}>
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                isVirtual
+                  ? 'bg-tertiary-container text-on-tertiary-container'
+                  : 'bg-secondary-container text-on-secondary-container'
+              }`}
+            >
               {isVirtual ? 'DEMO' : 'REAL'}
             </span>
-            <span className="font-bold text-[#e4e4e7] hidden sm:inline">
-              {currentAccount.account}
+            <span className="font-mono text-xs font-medium text-on-surface tabular-nums whitespace-nowrap">
+              <span className="hidden sm:inline">{currentAccount.account} • </span>
+              ${(Number.isFinite(displayBalance) ? displayBalance : 0).toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </span>
-            <span className="font-semibold tabular-nums text-[#e4e4e7]">
-              ${(Number.isFinite(displayBalance) ? displayBalance : 0).toFixed(2)}
-            </span>
-            <ChevronDown size={14} className="text-[#a1a1aa]" />
+            <ChevronDown size={14} className="text-on-surface-variant shrink-0" />
           </button>
 
           {/* Account Switcher Dropdown */}
@@ -649,14 +651,15 @@ export function DerivAuth() {
         </div>
       ) : (
         <button
+          type="button"
           onClick={() => {
             setAuthError(null);
             setIsModalOpen(true);
           }}
           disabled={isExchangingCode}
-          className="flex items-center gap-1.5 bg-[#ff444f] hover:bg-[#ff555e] text-white px-3 py-1.5 rounded font-mono font-bold text-[11px] sm:text-xs transition-colors shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline px-3 py-1.5 rounded-lg font-medium text-xs transition-colors shrink-0 cursor-pointer"
         >
-          {isExchangingCode ? <Loader2 size={13} className="animate-spin" /> : <LogIn size={13} strokeWidth={2.5} />}
+          {isExchangingCode ? <Loader2 size={13} className="animate-spin text-primary" /> : <LogIn size={13} className="text-primary" />}
           <span>{isExchangingCode ? 'Signing in...' : 'Log in'}</span>
         </button>
       )}

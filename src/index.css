@@ -1,1 +1,77 @@
 @import "tailwindcss";
+
+@theme {
+  --color-surface: #111317;
+  --color-surface-container: #181B20;
+  --color-surface-container-high: #22262E;
+  --color-surface-container-highest: #262B34;
+  --color-surface-tile: #20242C;
+  --color-surface-gradient-top: #1B2028;
+
+  --color-on-surface: #E2E8F0;
+  --color-on-surface-variant: #7E8696;
+  --color-digit-muted: #8B94A5;
+
+  --color-outline: #26292D;
+  --color-outline-variant: #1F2125;
+
+  --color-primary: #5C9EAD;
+  --color-on-primary: #001F25;
+  --color-primary-container: #1E2B30;
+  --color-on-primary-container: #8FD1E1;
+
+  --color-secondary: #52B788;
+  --color-on-secondary: #002113;
+  --color-secondary-container: #1F2E2C;
+  --color-on-secondary-container: #52B788;
+
+  --color-tertiary: #D4A359;
+  --color-on-tertiary: #291800;
+  --color-tertiary-container: #2E2A23;
+  --color-on-tertiary-container: #D4A359;
+
+  --color-error: #E06C75;
+  --color-on-error: #40000C;
+  --color-error-container: #30252A;
+  --color-on-error-container: #E06C75;
+
+  --color-trigger-tile: #38282D;
+  --color-on-trigger-tile: #F28B93;
+
+  --color-halt: #C95D63;
+  --color-on-halt: #161616;
+
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #111317;
+    color: #E2E8F0;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #111317;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #26292D;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #363B42;
+  }
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

@@ -8,16 +8,11 @@ export function WhatsAppIcon({ size = 16, className = '' }: { size?: number; cla
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      fill="currentColor"
       className={className}
       aria-hidden="true"
     >
-      <path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21" />
-      <path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1" />
+      <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2zm5.82 14.12c-.24.68-1.41 1.3-1.95 1.38-.51.08-1.15.11-1.85-.11-.43-.14-.98-.32-1.69-.63-2.98-1.29-4.92-4.29-5.07-4.49-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.38.79-.38.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.18-.31.4-.45.54-.15.15-.3.31-.13.61.18.3.78 1.29 1.68 2.09 1.15 1.03 2.12 1.35 2.42 1.5.3.15.47.13.65-.07.18-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.96.3.15.5.22.57.35.07.13.07.75-.17 1.43z" />
     </svg>
   );
 }
@@ -28,16 +23,11 @@ export function TelegramIcon({ size = 16, className = '' }: { size?: number; cla
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      fill="currentColor"
       className={className}
       aria-hidden="true"
     >
-      <path d="M21.5 4.5 2.5 11.8l6.6 2.3 2.5 6.4 3.2-4 4.8 3.5L21.5 4.5Z" />
-      <path d="m9.1 14.1 8.8-6.4" />
+      <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z" />
     </svg>
   );
 }
@@ -160,17 +150,58 @@ export function CommunityPanel() {
     setTimeout(() => setSavedNotice(false), 2500);
   };
 
+  const headerBtnClass =
+    'inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface-container border border-outline text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 cursor-pointer shrink-0';
+
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setIsOpen(true)}
-        className="px-2.5 py-1.5 text-[#a1a1aa] hover:text-[#e4e4e7] hover:bg-[#27272a] rounded transition-colors flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
-        title="Join Trading Communities"
-      >
-        <Users size={15} />
-        <span className="hidden md:inline">Community</span>
-      </button>
+      <div className="flex items-center gap-2 shrink-0">
+        {whatsappUrl ? (
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="WhatsApp Community"
+            title="Join WhatsApp Community"
+            className={headerBtnClass}
+          >
+            <WhatsAppIcon size={16} />
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setIsOpen(true)}
+            aria-label="WhatsApp Community"
+            title="WhatsApp Community"
+            className={headerBtnClass}
+          >
+            <WhatsAppIcon size={16} />
+          </button>
+        )}
+
+        {telegramUrl ? (
+          <a
+            href={telegramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Telegram Channel"
+            title="Join Telegram Channel"
+            className={headerBtnClass}
+          >
+            <TelegramIcon size={16} />
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setIsOpen(true)}
+            aria-label="Telegram Channel"
+            title="Telegram Channel"
+            className={headerBtnClass}
+          >
+            <TelegramIcon size={16} />
+          </button>
+        )}
+      </div>
 
       {isOpen && (
         <div
@@ -183,16 +214,16 @@ export function CommunityPanel() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="community-modal-title"
-            className="bg-[#111114] border border-[#27272a] rounded-lg w-full max-w-xl shadow-2xl overflow-hidden"
+            className="bg-surface-container border border-outline rounded-xl w-full max-w-xl shadow-2xl overflow-hidden"
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-[#27272a]">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-outline">
               <div className="flex items-center gap-2.5">
-                <Users size={18} className="text-[#00ff9c]" />
+                <Users size={18} className="text-secondary" />
                 <div>
-                  <h2 id="community-modal-title" className="text-sm font-bold text-[#e4e4e7] tracking-tight">
+                  <h2 id="community-modal-title" className="text-sm font-semibold text-on-surface tracking-tight">
                     Trading Communities
                   </h2>
-                  <p className="text-xs text-[#a1a1aa]">
+                  <p className="text-xs text-on-surface-variant">
                     Connect with fellow Deriv traders on WhatsApp or Telegram.
                   </p>
                 </div>
@@ -200,7 +231,7 @@ export function CommunityPanel() {
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="text-[#a1a1aa] hover:text-[#e4e4e7] p-1 rounded cursor-pointer"
+                className="text-on-surface-variant hover:text-on-surface p-1 rounded-lg hover:bg-surface-container-high cursor-pointer"
                 aria-label="Close community dialog"
               >
                 <X size={18} />
@@ -210,13 +241,13 @@ export function CommunityPanel() {
             <div className="p-5 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* WhatsApp Community */}
-                <div className="p-4 rounded-md border border-[#27272a] bg-black/30 flex flex-col justify-between gap-4">
+                <div className="p-4 rounded-xl border border-outline bg-surface flex flex-col justify-between gap-4">
                   <div className="space-y-1.5">
-                    <div className="flex items-center gap-2 text-[#25D366] font-semibold text-sm">
-                      <WhatsAppIcon size={18} />
+                    <div className="flex items-center gap-2 text-secondary font-semibold text-sm">
+                      <WhatsAppIcon size={17} />
                       <span>WhatsApp</span>
                     </div>
-                    <p className="text-xs text-[#a1a1aa] leading-relaxed">
+                    <p className="text-xs text-on-surface-variant leading-relaxed">
                       Join the WhatsApp group for trade discussions, strategy presets, and session updates.
                     </p>
                   </div>
@@ -227,7 +258,7 @@ export function CommunityPanel() {
                         href={whatsappUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded bg-[#25D366] hover:bg-[#20bd5a] text-[#09090b] font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-secondary hover:opacity-90 text-on-secondary font-semibold text-xs whitespace-nowrap shrink-0 transition-opacity"
                       >
                         <span>Join WhatsApp</span>
                         <ExternalLink size={13} />
@@ -235,12 +266,12 @@ export function CommunityPanel() {
                       <button
                         type="button"
                         onClick={() => handleCopy('whatsapp', whatsappUrl)}
-                        className="px-2.5 py-2 rounded border border-[#27272a] bg-[#18181b] hover:bg-[#27272a] text-[#e4e4e7] text-xs cursor-pointer shrink-0"
+                        className="px-2.5 py-2 rounded-lg border border-outline bg-surface-container hover:bg-surface-container-high text-on-surface text-xs cursor-pointer shrink-0"
                         title="Copy WhatsApp invite link"
                         aria-label="Copy WhatsApp invite link"
                       >
                         {copiedKey === 'whatsapp' ? (
-                          <Check size={14} className="text-[#00ff9c]" />
+                          <Check size={14} className="text-secondary" />
                         ) : (
                           <Copy size={14} />
                         )}
@@ -250,7 +281,7 @@ export function CommunityPanel() {
                     <button
                       type="button"
                       onClick={() => setIsEditing(true)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded border border-[#27272a] bg-[#18181b] hover:border-[#25D366]/60 text-[#a1a1aa] hover:text-[#e4e4e7] text-xs font-medium whitespace-nowrap cursor-pointer transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-outline bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs font-medium whitespace-nowrap cursor-pointer transition-colors"
                     >
                       <Link2 size={13} />
                       <span>Add WhatsApp Link</span>
@@ -259,13 +290,13 @@ export function CommunityPanel() {
                 </div>
 
                 {/* Telegram Community */}
-                <div className="p-4 rounded-md border border-[#27272a] bg-black/30 flex flex-col justify-between gap-4">
+                <div className="p-4 rounded-xl border border-outline bg-surface flex flex-col justify-between gap-4">
                   <div className="space-y-1.5">
-                    <div className="flex items-center gap-2 text-[#38bdf8] font-semibold text-sm">
-                      <TelegramIcon size={18} />
+                    <div className="flex items-center gap-2 text-primary font-semibold text-sm">
+                      <TelegramIcon size={17} />
                       <span>Telegram</span>
                     </div>
-                    <p className="text-xs text-[#a1a1aa] leading-relaxed">
+                    <p className="text-xs text-on-surface-variant leading-relaxed">
                       Join the Telegram channel and chat for market alerts, backtest benchmarks, and support.
                     </p>
                   </div>
@@ -276,7 +307,7 @@ export function CommunityPanel() {
                         href={telegramUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded bg-[#38bdf8] hover:bg-[#22a8e4] text-[#09090b] font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-primary hover:opacity-90 text-on-primary font-semibold text-xs whitespace-nowrap shrink-0 transition-opacity"
                       >
                         <span>Join Telegram</span>
                         <ExternalLink size={13} />
@@ -284,12 +315,12 @@ export function CommunityPanel() {
                       <button
                         type="button"
                         onClick={() => handleCopy('telegram', telegramUrl)}
-                        className="px-2.5 py-2 rounded border border-[#27272a] bg-[#18181b] hover:bg-[#27272a] text-[#e4e4e7] text-xs cursor-pointer shrink-0"
+                        className="px-2.5 py-2 rounded-lg border border-outline bg-surface-container hover:bg-surface-container-high text-on-surface text-xs cursor-pointer shrink-0"
                         title="Copy Telegram invite link"
                         aria-label="Copy Telegram invite link"
                       >
                         {copiedKey === 'telegram' ? (
-                          <Check size={14} className="text-[#00ff9c]" />
+                          <Check size={14} className="text-secondary" />
                         ) : (
                           <Copy size={14} />
                         )}
@@ -299,7 +330,7 @@ export function CommunityPanel() {
                     <button
                       type="button"
                       onClick={() => setIsEditing(true)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded border border-[#27272a] bg-[#18181b] hover:border-[#38bdf8]/60 text-[#a1a1aa] hover:text-[#e4e4e7] text-xs font-medium whitespace-nowrap cursor-pointer transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-outline bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs font-medium whitespace-nowrap cursor-pointer transition-colors"
                     >
                       <Link2 size={13} />
                       <span>Add Telegram Link</span>
@@ -309,15 +340,15 @@ export function CommunityPanel() {
               </div>
 
               {savedNotice && (
-                <div className="text-xs font-mono text-[#00ff9c] bg-[#00ff9c]/10 border border-[#00ff9c]/30 rounded px-3 py-2">
+                <div className="text-xs font-mono text-secondary bg-secondary-container border border-secondary/30 rounded-lg px-3 py-2">
                   Community invite links updated.
                 </div>
               )}
 
-              <div className="pt-2 border-t border-[#27272a]">
+              <div className="pt-2 border-t border-outline">
                 {!isEditing ? (
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#71717a]">
+                    <span className="text-xs text-on-surface-variant">
                       {whatsappUrl || telegramUrl
                         ? 'Need to point these buttons to a different group or channel?'
                         : 'Paste your WhatsApp or Telegram community invite links to activate one-click joining.'}
@@ -325,7 +356,7 @@ export function CommunityPanel() {
                     <button
                       type="button"
                       onClick={() => setIsEditing(true)}
-                      className="text-xs font-medium text-[#e4e4e7] hover:text-[#00ff9c] whitespace-nowrap shrink-0 underline underline-offset-4 cursor-pointer"
+                      className="text-xs font-medium text-on-surface hover:text-primary whitespace-nowrap shrink-0 underline underline-offset-4 cursor-pointer"
                     >
                       Configure Links
                     </button>
@@ -336,7 +367,7 @@ export function CommunityPanel() {
                       <div className="space-y-1">
                         <label
                           htmlFor="whatsapp-invite-input"
-                          className="text-[11px] font-medium text-[#a1a1aa] block"
+                          className="text-[11px] font-medium text-on-surface-variant block"
                         >
                           WhatsApp Invite URL
                         </label>
@@ -346,13 +377,13 @@ export function CommunityPanel() {
                           value={whatsappInput}
                           onChange={(e) => setWhatsappInput(e.target.value)}
                           placeholder="https://chat.whatsapp.com/..."
-                          className="w-full bg-[#18181b] border border-[#27272a] text-[#e4e4e7] placeholder-[#52525b] px-3 py-2 rounded text-xs font-mono outline-none focus:border-[#25D366]"
+                          className="w-full bg-surface border border-outline text-on-surface placeholder-on-surface-variant/60 px-3 py-2 rounded-lg text-xs font-mono outline-none focus:border-secondary"
                         />
                       </div>
                       <div className="space-y-1">
                         <label
                           htmlFor="telegram-invite-input"
-                          className="text-[11px] font-medium text-[#a1a1aa] block"
+                          className="text-[11px] font-medium text-on-surface-variant block"
                         >
                           Telegram Invite URL
                         </label>
@@ -362,13 +393,13 @@ export function CommunityPanel() {
                           value={telegramInput}
                           onChange={(e) => setTelegramInput(e.target.value)}
                           placeholder="https://t.me/..."
-                          className="w-full bg-[#18181b] border border-[#27272a] text-[#e4e4e7] placeholder-[#52525b] px-3 py-2 rounded text-xs font-mono outline-none focus:border-[#38bdf8]"
+                          className="w-full bg-surface border border-outline text-on-surface placeholder-on-surface-variant/60 px-3 py-2 rounded-lg text-xs font-mono outline-none focus:border-primary"
                         />
                       </div>
                     </div>
 
                     {errorMsg && (
-                      <p className="text-xs text-[#ff4b4b] font-mono">{errorMsg}</p>
+                      <p className="text-xs text-error font-mono">{errorMsg}</p>
                     )}
 
                     <div className="flex items-center justify-end gap-2">
@@ -378,13 +409,13 @@ export function CommunityPanel() {
                           setIsEditing(false);
                           setErrorMsg(null);
                         }}
-                        className="px-3 py-1.5 text-xs text-[#a1a1aa] hover:text-[#e4e4e7] rounded cursor-pointer"
+                        className="px-3 py-1.5 text-xs text-on-surface-variant hover:text-on-surface rounded-lg cursor-pointer"
                       >
                         Cancel
                       </button>
                       <button
                         type="submit"
-                        className="px-4 py-1.5 bg-[#00ff9c] hover:bg-[#00e68a] text-[#09090b] font-bold text-xs rounded whitespace-nowrap cursor-pointer transition-colors"
+                        className="px-4 py-1.5 bg-secondary hover:opacity-90 text-on-secondary font-semibold text-xs rounded-lg whitespace-nowrap cursor-pointer transition-opacity"
                       >
                         Save Links
                       </button>

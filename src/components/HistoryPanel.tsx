@@ -20,11 +20,13 @@ export function HistoryPanel() {
   return (
     <>
       <button 
+        type="button"
         onClick={() => setIsOpen(true)}
-        className="p-1.5 sm:p-2 text-[#a1a1aa] hover:text-[#e4e4e7] hover:bg-[#27272a] rounded transition-colors"
+        className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface-container border border-outline text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 cursor-pointer shrink-0"
         title="Session History"
+        aria-label="Session History"
       >
-        <History size={16} />
+        <History size={15} />
       </button>
 
       {isOpen && (
